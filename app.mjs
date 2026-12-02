@@ -1,0 +1,1139 @@
+import {
+  DEFAULT_PLAYER, DEMO_DAY, DEMO_TIME, FIRST_MONTH, GROUP_SIZES, LAST_DAY, MEDALS,
+  addPlayer, canSeeRound, changeDeparture, closeMonth, dateShift, dayLabel, departingPlayers,
+  firstMonth, freshState, galiciaDay, gameNumber, invalidateHistory, leagueMonth, monthEnd, monthLabel,
+  monthShift, openRound, parseResult, playerById, readResult, readWord, rosterPlayers, sampleResult,
+  saveResult, saveWord, validDay
+} from './league.mjs';
+import { connectedMode, connectSupabase, queryLeague } from './supabase.mjs';
+
+const icons = {
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+  chart: '<path d="M3 3v18h18M6 16l5-5 4 3 6-7"/>',
+  award: '<circle cx="12" cy="8" r="5"/><path d="m9 12-2 9 5-3 5 3-2-9"/>',
+  lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/>',
+  unlock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 7.5-2m-3.5 9v3"/>',
+  clipboard: '<rect x="5" y="4" width="14" height="17" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1"/><path d="M9 11h6m-6 4h6"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  left: '<path d="m15 6-6 6 6 6"/>',
+  right: '<path d="m9 6 6 6-6 6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  up: '<path d="m6 15 6-6 6 6"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="m9 3-.5 3-2.5 1.5L3 6.8l-1 2 2 2.2v2l-2 2.2 1 2 3-.7L8.5 18l.5 3h6l.5-3 2.5-1.5 3 .7 1-2-2-2.2v-2l2-2.2-1-2-3 .7L15.5 6 15 3z"/>'
+};
+
+const icon = (name) => '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icons[name] + '</svg>';
+const escape = (value) => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+const nameOf = (id) => playerById(state, id).name;
+const formatAverage = new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const formatInteger = new Intl.NumberFormat('es-ES');
+const averageLabel = (average) => average === null ? '—' : formatAverage.format(average);
+const shortMonths = new Intl.DateTimeFormat('es-ES', { month: 'short', timeZone: 'UTC' });
+const groupNumber = (groups, id) => groups.findIndex((group) => group.includes(id)) + 1;
+const capitalize = (value) => value[0].toUpperCase() + value.slice(1);
+const navItems = [
+  ['hoy', 'Hoy', 'calendar'], ['mes', 'Mes', 'grid'], ['evolucion', 'Evolución', 'chart'],
+  ['medallas', 'Medallas', 'award'], ['admin', 'Admin', 'settings']
+];
+const STORAGE = 'la-palabra-del-dia-liga-prototipo-v1';
+const THEME_STORAGE = 'la-palabra-del-dia-tema';
+const dateDisplay = (day) => day.split('-').reverse().join('/');
+const resultColumns = ['1', '2', '3', '4', '5', '6', 'X'];
+const main = document.getElementById('main');
+const account = document.getElementById('account');
+const navigation = document.getElementById('navigation');
+const toast = document.getElementById('toast');
+const colors = ['#bdf27f', '#f4c985', '#9bdbea', '#d7a9f0', '#f69e92', '#aab6ff', '#8de4b7', '#f3a2cf', '#e2de8b', '#8bc8f8'];
+
+function loadState() {
+  try {
+    const data = JSON.parse(localStorage.getItem(STORAGE));
+    if (data && validDay(data.clock.day) && data.results && data.words) {
+      data.clock.time = DEMO_TIME;
+      if (!playerById(data, data.player)) data.player = DEFAULT_PLAYER;
+      return data;
+    }
+  } catch {
+    // Start from the sample data if saved browser state cannot be read.
+  }
+  return freshState();
+}
+
+let state = connectedMode ? null : loadState();
+let current = route();
+let selectedDay = state?.clock.day ?? galiciaDay();
+let selectedMonth = selectedDay.slice(0, 7);
+let medalMonth = monthShift(selectedMonth, -1);
+let evolutionEnd = selectedMonth;
+let evolutionRange = '6';
+let selectedPlayers = new Set(state ? [state.player] : []);
+let filterGroup = null;
+const accordions = new Map();
+let toastTimer;
+let supabase;
+let session;
+let passwordSetup = /(?:^|[#&])type=(?:invite|recovery)(?:&|$)/.test(location.hash);
+let working = false;
+
+function route() {
+  const value = location.hash.slice(1);
+  return navItems.some(([id]) => id === value) ? value : 'hoy';
+}
+
+function persist() {
+  if (!connectedMode) localStorage.setItem(STORAGE, JSON.stringify(state));
+}
+
+function message(text) {
+  clearTimeout(toastTimer);
+  toast.textContent = text;
+  toast.hidden = false;
+  toastTimer = setTimeout(() => { toast.hidden = true; }, 4500);
+}
+
+function issue(form, error) {
+  const target = form.querySelector('.form-error');
+  target.textContent = error.message;
+  target.hidden = false;
+}
+
+function avatar(id) {
+  const initials = nameOf(id).split(' ').map((part) => part[0]).join('').slice(0, 2);
+  const tone = playerById(state, id).index % 4;
+  return '<span class="avatar" data-tone="' + tone + '" aria-hidden="true">' + escape(initials) + '</span>';
+}
+
+function tag(group) {
+  return '<span class="group-tag" data-group="' + group + '">G' + group + '</span>';
+}
+
+function renderAccount() {
+  if (connectedMode) {
+    account.innerHTML = `
+      <details id="account-menu">
+        <summary aria-label="Cuenta de ${escape(nameOf(state.player))}">
+          ${avatar(state.player)} <span class="profile-name">${escape(nameOf(state.player))}</span> ${icon('down')}
+        </summary>
+        <div class="account-menu">
+          <button class="account-item" type="button" data-sign-out>Cerrar sesión</button>
+        </div>
+      </details><button class="button button-icon theme-button" type="button" id="theme-button" data-theme-toggle></button>`;
+    updateThemeButton();
+    return;
+  }
+  const roster = leagueMonth(state, state.clock.day.slice(0, 7)).groups.flat();
+  const options = roster.sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'es'));
+  account.innerHTML = `
+    <span class="prototype-label">Modo de prueba</span>
+    <details id="account-menu">
+      <summary aria-label="Cambiar perfil de prueba, actual: ${escape(nameOf(state.player))}">
+        ${avatar(state.player)} <span class="profile-name">${escape(nameOf(state.player))}</span> ${icon('down')}
+      </summary>
+      <div class="account-menu">
+        <p>Elige un perfil de prueba para ver la liga y registrar resultados como ese jugador.</p>
+        <div class="account-list">
+          ${options.map((id) => `<button class="account-item" type="button" data-profile="${id}"
+          aria-current="${id === state.player}">${escape(nameOf(id))}${id === state.player ? icon('check') : ''}</button>`).join('')}
+        </div>
+      </div>
+    </details>
+    <button class="button button-icon theme-button" type="button" id="theme-button" data-theme-toggle></button>`;
+  updateThemeButton();
+}
+
+function updateThemeButton() {
+  const nextIsLight = document.documentElement.dataset.theme !== 'light';
+  const button = document.getElementById('theme-button');
+  const label = nextIsLight ? 'Activar modo claro' : 'Activar modo oscuro';
+  if (!button) return;
+  button.setAttribute('aria-label', label);
+  button.title = label;
+  document.querySelector('meta[name="theme-color"]').content = nextIsLight ? '#101310' : '#f2f6ef';
+  button.innerHTML = nextIsLight ? '<span aria-hidden="true">☀️</span>' : '<span aria-hidden="true">🌙</span>';
+}
+
+function renderNav() {
+  navigation.hidden = false;
+  const items = connectedMode && !state.admin ? navItems.filter(([id]) => id !== 'admin') : navItems;
+  navigation.innerHTML = items.map(([id, label, symbol]) =>
+    `<a href="#${id}"${current === id ? ' aria-current="page"' : ''}>${icon(symbol)}<span>${label}</span></a>`).join('');
+}
+
+function playerLink(id) {
+  return `<button class="player-link" type="button" data-evolve="${id}">${avatar(id)}<span${id === state.player ? ' class="session-name"' : ''}>${escape(nameOf(id))}</span>${id === state.player ? '<span class="you">Tú</span>' : ''}</button>`;
+}
+
+function calendarControls(kind, previousDisabled, nextDisabled) {
+  return `<div class="calendar-controls" aria-label="Navegación por ${kind === 'day' ? 'días' : 'meses'}">
+    <button class="button button-icon" type="button" data-period="${kind}" data-step="-1" aria-label="${kind === 'day' ? 'Día anterior' : 'Mes anterior'}" ${previousDisabled ? 'disabled' : ''}>${icon('left')}</button>
+    <button class="button" type="button" data-period="${kind}" data-step="0">${kind === 'day' ? 'Hoy' : kind === 'medal' ? 'Último' : 'Actual'}</button>
+    <button class="button button-icon" type="button" data-period="${kind}" data-step="1" aria-label="${kind === 'day' ? 'Día siguiente' : 'Mes siguiente'}" ${nextDisabled ? 'disabled' : ''}>${icon('right')}</button>
+  </div>`;
+}
+
+function tiles(word) {
+  return `<div class="tiles" ${word ? 'aria-label="Palabra: ' + word + '"' : 'aria-label="Palabra por publicar"'}>${Array.from(word || '·····', (char) =>
+    '<span class="tile' + (word ? '' : ' tile-empty') + '" aria-hidden="true">' + char + '</span>').join('')}</div>`;
+}
+
+function resultCard(day, today, membership) {
+  const mine = membership ? readResult(state, state.player, day) : undefined;
+  const open = openRound(day, state.clock);
+  const status = open ? 'Jornada abierta' : today ? 'Abre a las 06:00' : 'Jornada cerrada';
+  let content;
+  if (mine) {
+    content = `<div class="success-block"><strong class="saved-score">${mine}/6</strong><strong>Resultado registrado</strong>
+      <span class="muted">${open ? 'Ya puedes ver las partidas del grupo.' : 'Puedes consultar los resultados de esta jornada.'}</span></div>`;
+  } else if (open && membership) {
+    content = `<p class="card-desc">Copia tu partida con el botón Compartir del juego.</p>
+      <form id="result-form">
+        <label for="result-input" class="field-label">Resultado oficial</label>
+        <textarea id="result-input" name="result" placeholder="La palabra del día #${gameNumber(day)} 4/6" maxlength="2000" required aria-describedby="result-error"></textarea>
+        <p class="form-error" id="result-error" role="alert" hidden></p>
+        <div class="form-actions">
+          ${connectedMode ? '' : '<button class="button button-text" type="button" data-sample>Usar un ejemplo</button>'}
+          <button class="button button-primary" type="submit">${icon('check')} Registrar resultado</button>
+        </div>
+      </form>`;
+  } else {
+    const notEnrolled = connectedMode ? 'Tu cuenta no está inscrita para esta jornada.' : 'Elige un perfil de jugador inscrito para registrar una partida.';
+    const reason = today ? (membership ? 'Puedes registrar tu partida desde las 06:00, hora de Galicia.' : notEnrolled) :
+      'El plazo para registrar resultados terminó a las 23:59, hora de Galicia.';
+    content = '<div class="inactive-block muted">' + reason + '</div>';
+  }
+  return `<section class="panel card" aria-labelledby="result-title">
+    <div class="card-top"><div class="card-title">${icon('clipboard')}<h2 id="result-title">${today ? 'Registra tu resultado' : 'Tu resultado'}</h2></div>
+      <span class="pill ${open ? 'pill-live' : ''}">${status}</span></div>${content}</section>`;
+}
+
+function positionCard(position, group) {
+  return `<aside class="panel card position-card" aria-labelledby="position-title">
+    <div class="card-title">${icon('chart')}<h2 id="position-title">Tu posición</h2></div>
+    <strong class="position-score">${position}º/G${group}</strong>
+  </aside>`;
+}
+
+function wordCard(day) {
+  const word = readWord(state, day);
+  return `<aside class="panel card word-card" aria-labelledby="word-title">
+    <div class="card-top"><div class="card-title">${icon('grid')}<h2 id="word-title">Palabra de la jornada</h2></div>
+      <span class="pill">#${gameNumber(day)}</span></div>
+    <div class="word-focus">${tiles(word)}
+      <p>${word ? capitalize(dayLabel(day)) : 'Palabra sin publicar para esta jornada.'}</p>
+    </div>
+  </aside>`;
+}
+
+const medalSymbols = ['🥇', '🥈', '🥉'];
+const zoneLabels = {
+  up: ['↑', 'Ascenso'], down: ['↓', 'Descenso'], stay: ['=', 'Permanece'], leaving: ['–', 'Baja']
+};
+
+function zoneBadge(zone, medal) {
+  if (!zone) return '<span class="muted">—</span>';
+  const [symbol, title] = zone === 'medal' ? [medalSymbols[medal], MEDALS[medal]] : zoneLabels[zone];
+  return `<span class="zone-badge" data-zone="${zone}" title="${title}" aria-label="${title}">${symbol}</span>`;
+}
+
+function monthlyZones(data, month) {
+  const closed = month < state.clock.day.slice(0, 7);
+  const leaving = closed ? data.departures : departingPlayers(state, month);
+  const changes = closed ? data.movements : closeMonth(data.ranked, leaving).movements;
+  const byId = new Map(changes.map(({ id, from, to }) => [id, to < from ? 'up' : 'down']));
+  const podium = data.ranked[0].slice(0, 3).map(({ id }) => id);
+  return new Map(data.ranked.flat().map((row) => {
+    const medal = podium.indexOf(row.id);
+    const zone = row.position == null ? null : medal >= 0 ? 'medal' :
+      leaving.includes(row.id) ? 'leaving' : byId.get(row.id) ?? 'stay';
+    return [row.id, { zone, medal }];
+  }));
+}
+
+function tableRows(rows, group, day, previous, zones) {
+  const daily = Boolean(day);
+  const visible = daily && canSeeRound(state, day);
+  return rows.map((row) => {
+    const player = row.id;
+    const marker = zones?.get(player);
+    const mine = player === state.player;
+    let specificCells;
+    if (daily) {
+      const result = (visible || mine) ? readResult(state, player, day) : null;
+      const before = previous?.ranked[group - 1]?.find((item) => item.id === player);
+      const comparable = before?.overallPosition != null && row.overallPosition != null;
+      const change = comparable ? before.overallPosition - row.overallPosition : 0;
+      const resultText = !visible && !mine ? '<span class="result-hidden" aria-label="Oculto">' + icon('lock') + '</span>' :
+        result ? '<span class="result-cell ' + (result === 'X' ? 'fail' : '') + '">' + result + '/6</span>' : '<span class="muted" aria-label="Sin partida">--</span>';
+      const changeText = change ? `<span class="movement ${change > 0 ? 'gain' : 'loss'}" aria-label="${change > 0 ? 'Sube' : 'Baja'} ${Math.abs(change)} puestos">${icon(change > 0 ? 'up' : 'down')}${Math.abs(change)}</span>` :
+        '<span class="muted" aria-label="' + (comparable ? 'Sin cambios' : 'Sin comparación de puestos') + '">–</span>';
+      specificCells = '<td>' + resultText + '</td><td class="points">' + averageLabel(row.average) + '</td><td>' + changeText + '</td>';
+    } else {
+      specificCells = '<td>' + row.played + '</td><td>' + row.absences + '</td><td class="points">' + averageLabel(row.average) + '</td>' +
+        '<td class="zone-cell">' + zoneBadge(marker?.zone, marker?.medal) + '</td>';
+    }
+    return `<tr class="${mine ? 'is-self' : ''}"><td class="pos">${row.overallPosition ?? '—'}</td><td>${playerLink(player)}</td>${specificCells}</tr>`;
+  }).join('');
+}
+
+function groupTable(rows, group, day, previous, zones, title) {
+  const fields = day ? '<th scope="col">Partida</th><th scope="col">Media del mes</th><th scope="col" aria-label="Variación frente a ayer">Var.</th>' :
+    '<th scope="col">Jugadas</th><th scope="col">Faltas</th><th scope="col">Media</th><th scope="col">Zona</th>';
+  return `<table class="${day ? 'daily-table' : 'monthly-table'}" aria-label="${title}">
+    ${day ? '' : '<colgroup><col class="col-place"><col><col class="col-count"><col class="col-count"><col class="col-avg"><col class="col-zone"></colgroup>'}
+    <thead><tr><th scope="col" aria-label="Posición">#</th><th scope="col">Jugador</th>${fields}</tr></thead>
+    <tbody>${tableRows(rows, group, day, previous, zones)}</tbody>
+  </table>`;
+}
+
+function monthlyGroupCards(rows, group, zones) {
+  const upperZone = group === 1 ? 'medal' : 'up';
+  const topEnd = rows.findLastIndex((row) => zones.get(row.id).zone === upperZone) + 1;
+  const firstDown = rows.findIndex((row) => zones.get(row.id).zone === 'down');
+  const pending = rows.findIndex((row) => row.position === null);
+  const rankedEnd = pending < 0 ? rows.length : pending;
+  const middleEnd = firstDown < 0 ? rankedEnd : firstDown;
+  const cards = [
+    [upperZone, group === 1 ? 'Medallas' : 'Ascenso', rows.slice(0, topEnd)],
+    ['stay', 'Permanencia', rows.slice(topEnd, middleEnd)],
+    ['down', 'Descenso', rows.slice(middleEnd, rankedEnd)],
+    ['pending', 'Por clasificar', rows.slice(rankedEnd)]
+  ];
+  if (!rows.length) return '<p class="empty">Sin jugadores en este grupo.</p>';
+  return `<div class="monthly-subgroups">${cards.filter(([, , players]) => players.length)
+    .map(([zone, label, players]) => `<section class="monthly-subgroup" data-zone="${zone}">
+      <h4>${label}</h4>${groupTable(players, group, null, null, zones, 'Grupo ' + group + ' · ' + label)}
+    </section>`).join('')}</div>`;
+}
+
+function standings(data, day = null, previous = null, zones = null) {
+  const scope = day ? 'hoy' : 'mes';
+  const expanded = accordions.get(scope) ?? new Set([1, 2, 3, 4]);
+  accordions.set(scope, expanded);
+  return `<div class="group-stack">${data.ranked.map((rows, index) => {
+    const group = index + 1;
+    return `<details class="panel group-card" data-group-details="${group}" ${expanded.has(group) ? 'open' : ''}>
+      <summary>${tag(group)}<span><span class="group-name">Grupo ${group}</span> <span class="group-count">${rows.length} jugadores</span></span>${icon('down')}</summary>
+      ${day ? '<div class="table-scroll">' + groupTable(rows, group, day, previous, null, 'Clasificación del grupo ' + group) + '</div>' :
+        monthlyGroupCards(rows, group, zones)}
+    </details>`;
+  }).join('')}</div>`;
+}
+
+function todayView() {
+  const day = selectedDay;
+  const month = day.slice(0, 7);
+  const today = day === state.clock.day;
+  const data = leagueMonth(state, month, day);
+  const previousDay = dateShift(day, -1);
+  const previous = month === previousDay.slice(0, 7) ? leagueMonth(state, month, previousDay) : null;
+  const see = canSeeRound(state, day);
+  const group = groupNumber(data.groups, state.player);
+  const ownPosition = today && see
+    ? data.ranked[group - 1]?.find(({ id }) => id === state.player)?.overallPosition
+    : null;
+  const sideCard = today
+    ? ownPosition != null ? positionCard(ownPosition, group) : ''
+    : wordCard(day);
+  return `<header class="page-head head-split">
+    <div>
+      <div class="context-line">${icon('calendar')}<time datetime="${day}">${capitalize(dayLabel(day))} de ${day.slice(0, 4)}</time><span class="divider">/</span><span>Partida #${gameNumber(day)}</span></div>
+      <h1>${today ? 'Jornada de hoy' : 'Jornada anterior'}</h1>
+      <p>${today ? 'Registra tu partida y sigue la clasificación de tu grupo.' : 'Consulta los resultados y la clasificación de ese día.'}</p>
+    </div>
+    <div class="head-aside">${calendarControls('day', day === firstMonth(state) + '-01', today)}</div>
+    </header>
+    <div class="today-grid${sideCard ? '' : ' single-card'}">${resultCard(day, today, group)}${sideCard}</div>
+    <section class="section" aria-labelledby="day-ranking">
+      <div class="section-head"><div><h2 id="day-ranking">Clasificación de la jornada</h2><p>Por media del mes · Variación frente a ayer</p></div></div>
+      ${!see ? '<p class="notice">' + icon('lock') + 'Los resultados de los demás se desbloquean cuando registras el tuyo.</p>' : ''}
+      ${standings(data, day, previous)}
+    </section>`;
+}
+
+function movementList(data) {
+  const columns = [
+    { name: 'Ascensos', symbol: 'up', css: 'gain', step: -1, origins: [1, 2, 3] },
+    { name: 'Descensos', symbol: 'down', css: 'loss', step: 1, origins: [0, 1, 2] }
+  ];
+  return `<section class="section" aria-labelledby="group-changes">
+    <div class="section-head"><div><h2 id="group-changes">Cambios para el próximo mes</h2>
+    <p>Se aplicaron al empezar ${monthLabel(monthShift(selectedMonth, 1))}.</p></div></div>
+    ${data.departures.length ? `<p class="notice">${icon('info')} Baja de ${data.departures.map((id) => escape(nameOf(id))).join(', ')} al cierre. Las vacantes generan ascensos adicionales.</p>` : ''}
+    ${data.boundaryTies.length ? `<p class="notice">${icon('info')} Empate completo en un límite de adjudicación. El prototipo usa el orden alfabético para asignar esas plazas o medallas.</p>` : ''}
+    <div class="movement-grid">${columns.map(({ name, symbol, css, step, origins }) => {
+      const routes = origins.map((from) => {
+        const to = from + step;
+        const rows = data.movements.filter((move) => move.from === from && move.to === to);
+        if (!rows.length) return '';
+        return `<section class="movement-route">
+          <h4>${tag(from + 1)} <span>a</span> ${tag(to + 1)}</h4>
+          <ul class="compact-list">${rows.map(({ id, vacancy }) =>
+            `<li>${playerLink(id)}${vacancy ? '<span class="pill">Vacante</span>' : ''}</li>`).join('')}</ul>
+        </section>`;
+      }).join('');
+      return `<article class="panel card"><h3><span class="${css}">${icon(symbol)}</span> ${name}</h3>
+        ${routes || '<p class="muted">Sin movimientos.</p>'}
+      </article>`;
+    }).join('')}</div>
+  </section>`;
+}
+
+function categoryValues(row) {
+  return [...resultColumns.map((category) => row.categories[category]), row.played, row.absences];
+}
+
+function categoryTable(data, end) {
+  const totals = new Map();
+  for (let month = firstMonth(state); month <= end; month = monthShift(month, 1)) {
+    for (const row of leagueMonth(state, month).ranked.flat()) {
+      const values = categoryValues(row);
+      const history = totals.get(row.id);
+      totals.set(row.id, history ? history.map((value, index) => value + values[index]) : values);
+    }
+  }
+  const rows = data.ranked.flat();
+  const maximums = (values) => [0, 1, 2].map((index) => Math.max(0, ...values.map((counts) => counts[index])));
+  const historicalBest = maximums(rows.map((row) => totals.get(row.id)));
+  const monthlyBest = maximums(rows.map(categoryValues));
+  const headings = [...resultColumns, 'Jug.', 'Faltas'];
+  const monthName = capitalize(monthLabel(end));
+  const heads = (periodStart = false) => headings.map((label, index) =>
+    `<th scope="col"${index === 8 ? ' class="category-absence"' : periodStart && index === 0 ? ' class="period-start"' : ''}${index === 7 ? ' aria-label="Jugadas"' : ''}>${label}</th>`).join('');
+  const cells = (values, best, periodStart = false) => values.map((value, index) => {
+    const highlight = value > 0 && value === best[index];
+    const content = highlight ? '<mark class="category-best" title="Mejor valor">' + value + '</mark>' : value || '—';
+    const css = index === 8 ? 'category-absence' : periodStart && index === 0 ? 'period-start' : '';
+    return `<td${css ? ' class="' + css + '"' : ''}>${content}</td>`;
+  }).join('');
+  const cols = '<col span="7"><col class="category-games"><col class="category-misses">';
+  return `<details class="section panel group-card" id="categories" ${accordions.get('categories') ? 'open' : ''}>
+    <summary><h3>Resultados por categoría</h3>${icon('down')}</summary>
+    <p class="table-hint">El histórico acumula hasta el mes seleccionado.</p>
+    <div class="category-scroll table-scroll" tabindex="0" role="region" aria-label="Desplazar resultados por categoría">
+      <table class="category-table" aria-label="Resultados por categoría: histórico y mes">
+        <colgroup><col class="category-name"></colgroup><colgroup>${cols}</colgroup><colgroup>${cols}</colgroup>
+        <thead><tr><th class="category-player category-name-cell" scope="col" rowspan="2">Jugador</th><th scope="colgroup" colspan="9">Histórico total</th>
+          <th scope="colgroup" colspan="9" class="period-start">${monthName}</th></tr><tr>${heads()}${heads(true)}</tr></thead>
+        ${data.ranked.map((players, group) => `<tbody data-group="${group + 1}">
+          <tr class="category-group"><th scope="rowgroup" class="category-player" colspan="19">${tag(group + 1)}</th></tr>
+          ${players.map((row) => `<tr${row.id === state.player ? ' class="is-self"' : ''}><th class="category-player category-name-cell" scope="row">${playerLink(row.id)}</th>
+            ${cells(totals.get(row.id), historicalBest)}${cells(categoryValues(row), monthlyBest, true)}</tr>`).join('')}
+        </tbody>`).join('')}
+      </table>
+    </div>
+  </details>`;
+}
+
+function monthView() {
+  const month = selectedMonth;
+  const currentMonth = state.clock.day.slice(0, 7);
+  const closed = month < currentMonth;
+  const data = leagueMonth(state, month);
+  const rows = data.ranked.flat();
+  const closedDays = closed ? Number(monthEnd(month).slice(-2)) : Number(state.clock.day.slice(-2)) - 1;
+  return `<header class="page-head head-split">
+    <div><div class="context-line">${icon('grid')} <span>Clasificación mensual</span></div>
+      <h1>${capitalize(monthLabel(month))}</h1><p>${closed ? 'Clasificación definitiva tras los desempates del cierre.' : 'Posiciones provisionales en los cuatro grupos de la liga.'}</p></div>
+    <div class="head-aside">${calendarControls('month', month === firstMonth(state), !closed)}</div></header>
+    <div class="month-stats">
+      <div class="panel stat"><strong>${rows.length}</strong><span>Jugadores inscritos</span></div>
+      <div class="panel stat"><strong>${closedDays}</strong><span>Días cerrados</span></div>
+      <div class="panel stat"><strong>${formatInteger.format(rows.reduce((sum, row) => sum + row.played, 0))}</strong><span>Partidas registradas</span></div>
+    </div>
+    ${closed ? '' : '<p class="standings-status">Puestos provisionales</p>'}
+    ${standings(data, null, null, monthlyZones(data, month))}
+    ${categoryTable(data, month)}
+    ${closed ? movementList(data) : ''}
+    <details class="section panel info"><summary>Cómo se calcula la clasificación</summary>
+      <p>La media es la suma de los intentos dividida entre las partidas jugadas más las faltas. Cada acierto cuenta por sus intentos, de 1 a 6. Un X/6 y una falta valen 7. El X/6 cuenta como partida jugada y la falta se cuenta al cerrar el día, desde el día 1 del mes.</p>
+      <div class="calculation-example">
+        <strong>Ejemplo por frecuencias</strong>
+        <p>1/6 = 0 · 2/6 = 1 · 3/6 = 2 · 4/6 = 1 · 5/6 = 1 · 6/6 = 1 · X/6 = 1 · Faltas = 1</p>
+        <p>(1 × 0 + 2 × 1 + 3 × 2 + 4 × 1 + 5 × 1 + 6 × 1 + 7 × (1 + 1)) ÷ (7 partidas + 1 falta) = 37/8 = 4,625 ≈ <strong>4,63</strong>.</p>
+      </div>
+      <p>La clasificación se ordena de menor a mayor media. Los empates comparten puesto durante el mes. Al cierre se aplican, por orden, menos faltas y más resultados de 1/6, 2/6, 3/6, 4/6, 5/6 y 6/6.</p>
+      <p>Ascienden los tres primeros de los grupos 2, 3 y 4. Descienden los tres últimos de los grupos 1, 2 y 3. Si queda una vacante, asciende el siguiente mejor del grupo inferior.</p>
+    </details>`;
+}
+
+function medalView() {
+  const lastClosed = monthShift(state.clock.day.slice(0, 7), -1);
+  const available = lastClosed >= firstMonth(state);
+  const data = available ? leagueMonth(state, medalMonth) : null;
+  const totals = new Map();
+  if (available) {
+    for (let month = firstMonth(state); month <= lastClosed; month = monthShift(month, 1)) {
+      leagueMonth(state, month).medals.forEach(({ id }, index) => {
+        if (!totals.has(id)) totals.set(id, [0, 0, 0]);
+        totals.get(id)[index]++;
+      });
+    }
+  }
+  const ranking = [...totals].sort(([aId, a], [bId, b]) =>
+    b[0] - a[0] || b[1] - a[1] || b[2] - a[2] || nameOf(aId).localeCompare(nameOf(bId), 'es'));
+  return `<header class="page-head head-split">
+    <div><div class="context-line">${icon('award')} ${available ? capitalize(monthLabel(medalMonth)) : 'Podios de la liga'}</div>
+    <h1>Medallas</h1><p>Oro, plata y bronce para los tres primeros del Grupo 1 al cierre de cada mes.</p></div>
+    ${available ? '<div class="head-aside">' + calendarControls('medal', medalMonth === firstMonth(state), medalMonth === lastClosed) + '</div>' : ''}</header>
+    ${data ? `<div class="medal-grid">${data.medals.map((row) => `<article class="panel medal-card">${icon('award')}
+      <span class="medal-rank">${row.medal}</span><h3>${playerLink(row.id)}</h3>
+      <p class="muted">Media · ${averageLabel(row.average)}</p></article>`).join('')}</div>` : '<p class="panel empty">Todavía no hay meses cerrados.</p>'}
+    ${ranking.length ? `<section class="section" aria-labelledby="medal-ranking">
+      <div class="section-head"><div><h2 id="medal-ranking">Medallero histórico</h2><p>Todos los meses cerrados.</p></div></div>
+      <div class="panel table-scroll"><table><thead><tr><th scope="col">#</th><th scope="col">Jugador</th><th scope="col">Oro</th><th scope="col">Plata</th><th scope="col">Bronce</th><th scope="col">Total</th></tr></thead>
+      <tbody>${ranking.map(([id, counts], index) => `<tr><td>${index + 1}</td><td>${playerLink(id)}</td>${counts.map((count) => '<td>' + count + '</td>').join('')}<td class="medal-total">${counts.reduce((sum, count) => sum + count, 0)}</td></tr>`).join('')}</tbody></table></div>
+    </section>` : ''}`;
+}
+
+function playerColor(id) {
+  const index = [...selectedPlayers].indexOf(id);
+  return index >= 0 ? 'var(--series-' + (index % colors.length) + ', ' + colors[index % colors.length] + ')' : 'var(--muted)';
+}
+
+function shortMonthLabel(month) {
+  const short = shortMonths.format(new Date(month + '-01')).replace('.', '');
+  return short + ' ' + month.slice(2, 4);
+}
+
+function chartView(months, series, now, groupSizes) {
+  if (!series.length) return '<p class="empty">Selecciona al menos un jugador para ver su evolución.</p>';
+  const width = Math.max(650, months.length * 54 + 78);
+  const height = 455;
+  const left = 54;
+  const right = 30;
+  const top = 14;
+  const bottom = 37;
+  const laneHeight = (height - top - bottom) / groupSizes.length;
+  const x = (index) => months.length === 1 ? (left + width - right) / 2 : left + 10 + index * (width - left - right - 20) / (months.length - 1);
+  const y = ({ group, position }) => top + (group - 1) * laneHeight + 17 +
+    (position - 1) * (laneHeight - 34) / (groupSizes[group - 1] - 1);
+  const currentIndex = months.indexOf(now);
+  const traces = series.map(({ id, points }) => {
+    const color = playerColor(id);
+    const segments = points.map((point, index) =>
+      point && points[index - 1] ? `<line x1="${x(index - 1)}" y1="${y(points[index - 1])}" x2="${x(index)}" y2="${y(point)}" style="stroke:${color}" stroke-width="2.3" ${index === currentIndex ? 'stroke-dasharray="5 4"' : ''}/>` : '').join('');
+    const markers = points.map((point, index) => point ?
+      `<circle class="chart-point" data-group="${point.group}" cx="${x(index)}" cy="${y(point)}" r="4.3" style="stroke:${color}" stroke-width="1.4"><title>${escape(nameOf(id))} · ${monthLabel(months[index])} · G${point.group} · ${point.overallPosition}º general</title></circle>` : '').join('');
+    return segments + markers;
+  }).join('');
+  return `<div class="chart-shell" tabindex="0" aria-label="Desplazar gráfica de grupos">
+    <svg class="chart" style="min-width:${width}px" viewBox="0 0 ${width} ${height}" role="img" aria-label="Evolución de G1 a G4. El eje indica el puesto dentro de cada grupo. Cada punto muestra el puesto general.">
+      ${groupSizes.map((size, index) => {
+        const group = index + 1;
+        const laneTop = top + index * laneHeight;
+        return `<g data-group="${group}">
+          <rect class="chart-band" x="${left}" y="${laneTop + 1}" width="${width - left - right}" height="${laneHeight - 2}" rx="5"/>
+          <text class="chart-group" x="${left - 20}" y="${laneTop + laneHeight / 2 + 4}" text-anchor="end">G${group}</text>
+          <text x="${left - 5}" y="${y({ group, position: 1 }) + 4}" text-anchor="end">1º</text>
+          <text x="${left - 5}" y="${y({ group, position: size }) + 4}" text-anchor="end">${size}º</text>
+        </g>`;
+      }).join('')}
+      ${currentIndex < 0 ? '' : `<line class="provisional" x1="${x(currentIndex)}" y1="${top}" x2="${x(currentIndex)}" y2="${height - bottom}"/>`}
+      ${traces}
+      ${months.map((month, index) => `<text x="${x(index)}" y="${height - 13}" text-anchor="middle">${shortMonthLabel(month)}</text>`).join('')}
+    </svg></div>
+    <div class="legend">${series.map(({ id }) => `<span${id === state.player ? ' class="session-name"' : ''}><i style="--color:${playerColor(id)}"></i>${escape(nameOf(id))}</span>`).join('')}</div>`;
+}
+
+function evolutionTable(months, snapshots, now, currentOrder) {
+  const historicalOrder = [...snapshots].reverse().flatMap((snapshot) => [...snapshot.keys()]);
+  const present = new Set(historicalOrder);
+  const ids = [...new Set([...currentOrder, ...historicalOrder])].filter((id) => present.has(id));
+  return `<section class="section panel" aria-labelledby="history-heading">
+    <div class="table-panel-heading"><h2 id="history-heading">Histórico de puestos</h2>
+      <div class="group-legend" aria-label="Colores de los grupos">${GROUP_SIZES.map((_, index) => tag(index + 1)).join('')}</div></div>
+    <div class="wide-scroll table-scroll" tabindex="0" aria-label="Desplazar histórico de puestos">
+      <table class="wide-table history-table" aria-label="Puestos y grupos de cada jugador por mes">
+        <thead><tr><th class="sticky-player" scope="col">Jugador</th>${months.map((month) =>
+          `<th scope="col" title="${capitalize(monthLabel(month))}${month === now ? ' · Provisional' : ''}">${shortMonthLabel(month)}${month === now ? ' *' : ''}</th>`).join('')}</tr></thead>
+        <tbody>${ids.map((id) => `<tr${state.player === id ? ' class="is-self"' : ''}><th class="sticky-player" scope="row">${playerLink(id)}</th>
+          ${snapshots.map((snapshot) => {
+            const point = snapshot.get(id);
+            return point?.position == null ? '<td class="muted">—</td>' :
+              `<td><span class="rank-chip" data-group="${point.group}" title="Grupo ${point.group} · puesto general ${point.overallPosition}"><strong>${point.overallPosition}º</strong></span></td>`;
+          }).join('')}</tr>`).join('')}</tbody>
+      </table>
+    </div>
+    ${months.includes(now) ? '<p class="table-hint">* Posición provisional del mes en curso.</p>' : ''}
+  </section>`;
+}
+
+function evolutionView() {
+  const now = state.clock.day.slice(0, 7);
+  const currentMonth = leagueMonth(state, now);
+  const groups = currentMonth.groups;
+  const selectedGroup = filterGroup ?? (groupNumber(groups, state.player) || 1);
+  const first = firstMonth(state);
+  const start = evolutionRange === 'all' ? first : monthShift(evolutionEnd, 1 - Number(evolutionRange));
+  const months = [];
+  for (let month = start < first ? first : start; month <= evolutionEnd; month = monthShift(month, 1)) months.push(month);
+  const monthly = months.map((month) => leagueMonth(state, month).ranked);
+  const snapshots = monthly.map((ranked) => new Map(ranked.flatMap((rows, index) =>
+    rows.map((row) => [row.id, { group: index + 1, position: row.position, overallPosition: row.overallPosition }]))));
+  const series = [...selectedPlayers].map((id) => ({
+    id, points: snapshots.map((snapshot) => snapshot.get(id)?.position == null ? null : snapshot.get(id))
+  }));
+  const groupSizes = GROUP_SIZES.map((size, index) => Math.max(size, ...monthly.map((ranked) => ranked[index].length)));
+  const group = groups[selectedGroup - 1];
+  const allSelected = group.length > 0 && group.every((id) => selectedPlayers.has(id));
+  const filterIds = [...new Set([...group, ...selectedPlayers])];
+  return `<header class="page-head head-split">
+    <div><div class="context-line">${icon('chart')} Hasta ${monthLabel(evolutionEnd)}</div>
+    <h1>Evolución</h1><p>El grupo y el puesto que ocupó cada jugador mes a mes. El mes en curso es provisional.</p></div>
+    <div class="head-aside">${calendarControls('evolution', evolutionEnd === first, evolutionEnd === now)}</div></header>
+    <section class="panel card" aria-labelledby="evolution-players">
+      <div class="chart-options"><h2 id="evolution-players">Puestos por mes</h2>
+      <div class="range" aria-label="Periodo de la gráfica y la tabla">${[['6', '6 meses'], ['12', '1 año'], ['all', 'Todo']].map(([value, label]) =>
+        `<button class="button" type="button" aria-pressed="${evolutionRange === value}" data-range="${value}">${label}</button>`).join('')}</div></div>
+      ${chartView(months, series, now, groupSizes)}
+      <div class="chart-player-options">
+        <div class="chart-options"><h3>Jugadores de la gráfica</h3>
+        <div class="actions">
+          <label><span class="field-label">Grupo actual</span><select class="field-input" id="filter-group">
+          ${groups.map((_, index) => `<option value="${index + 1}" ${selectedGroup === index + 1 ? 'selected' : ''}>Grupo ${index + 1}</option>`).join('')}</select></label>
+          <button class="button" type="button" data-select-group="${selectedGroup}" ${group.length ? '' : 'disabled'}>${allSelected ? 'Quitar este grupo' : 'Seleccionar grupo'}</button>
+          <button class="button button-text" type="button" data-clear-players>Limpiar selección</button>
+        </div></div>
+        <div class="player-filters">${filterIds.sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'es')).map((id) =>
+          `<button class="button button-small${id === state.player ? ' session-name' : ''}" type="button" data-player-filter="${id}" aria-pressed="${selectedPlayers.has(id)}"><span class="filter-dot" style="--color:${playerColor(id)}"></span>${escape(nameOf(id))}</button>`).join('')}</div>
+      </div>
+    </section>
+    ${evolutionTable(months, snapshots, now, currentMonth.ranked.flat().map((row) => row.id))}`;
+}
+
+function adminRoster() {
+  const day = state.clock.day;
+  const { groups } = leagueMonth(state, day.slice(0, 7));
+  const players = rosterPlayers(state).sort((a, b) => a.name.localeCompare(b.name, 'es'));
+  return `<section class="section panel" aria-labelledby="roster-title">
+    <div class="table-panel-heading"><div><h2 id="roster-title">Jugadores</h2>
+      <p class="muted">Las altas empiezan en G4. Las bajas se hacen efectivas al cerrar el mes y conservan el histórico.</p></div></div>
+    <form id="new-player-form" class="roster-form">
+      <label><span class="field-label">Nombre del nuevo jugador</span>
+        <input class="field-input" name="playerName" type="text" maxlength="60" required></label>
+      <button class="button button-primary" type="submit">Crear jugador</button>
+      <p class="form-error" role="alert" hidden></p>
+    </form>
+    <p class="form-error roster-error" id="roster-error" role="alert" hidden></p>
+    <div class="table-scroll wide-scroll" tabindex="0" aria-label="Desplazar listado de jugadores">
+      <table class="wide-table roster-table" aria-label="Jugadores activos e inactivos">
+        <thead><tr><th class="sticky-player" scope="col">Jugador</th><th scope="col">Estado</th><th scope="col">Grupo</th>
+          <th scope="col">Alta</th><th scope="col">Baja</th><th scope="col">Acción</th></tr></thead>
+        <tbody>${players.map(({ id, joinedOn, leftOn }) => {
+          const started = joinedOn <= day;
+          const active = started && (!leftOn || leftOn >= day);
+          const group = groupNumber(groups, id);
+          const status = active ? leftOn ? 'Baja programada' : 'Activo' : started ? 'Inactivo' : 'Alta futura';
+          const action = active ? `<button class="button button-small" type="button" data-departure="${id}" data-cancel="${Boolean(leftOn)}"
+            aria-label="${leftOn ? 'Anular baja de' : 'Dar de baja a'} ${escape(nameOf(id))}">${leftOn ? 'Anular baja' : 'Dar de baja'}</button>` : '—';
+          return `<tr${id === state.player ? ' class="is-self"' : ''}><th class="sticky-player" scope="row">${playerLink(id)}</th>
+            <td><span class="pill ${active && !leftOn ? 'pill-live' : status === 'Inactivo' ? 'pill-inactive' : ''}">${status}</span></td><td>${group ? tag(group) : '—'}</td>
+            <td>${dateDisplay(joinedOn)}</td><td>${leftOn ? dateDisplay(leftOn) : '—'}</td><td>${action}</td></tr>`;
+        }).join('')}</tbody>
+      </table>
+    </div>
+  </section>`;
+}
+
+function adminView() {
+  const day = connectedMode ? state.clock.day : galiciaDay();
+  const word = state.words[day];
+  return `<header class="page-head">
+    <div class="context-line">${icon('settings')} Acceso del propietario</div>
+    <h1>Administración</h1><p>Gestiona los jugadores, registra la palabra de hoy${connectedMode ? '' : ' y cambia la fecha de prueba'}.</p></header>
+    <div class="admin-grid">
+      <section class="panel card" aria-labelledby="word-form-title">
+        <div class="card-top"><div class="card-title">${icon('grid')}<h2 id="word-form-title">Palabra del día</h2></div><span class="pill">#${gameNumber(day)}</span></div>
+        <p class="card-desc">${capitalize(dayLabel(day))}. La fecha es la real de Galicia. La palabra se publica al día siguiente.</p>
+        <form id="word-form" data-day="${day}">
+          <p class="field-label" id="word-instructions">Cinco letras, sin acentos ni espacios.</p>
+          <div class="tiles">${Array.from({ length: 5 }, (_, index) => `<input type="text" class="tile letter-field" name="letter" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false"
+            value="${escape(word?.[index] ?? '')}" placeholder="·" aria-label="Letra ${index + 1}" aria-describedby="word-instructions word-error">`).join('')}</div>
+          <p class="form-error" id="word-error" role="alert" hidden></p>
+          <div class="actions"><button class="button button-primary" type="submit">${icon('check')} Guardar palabra</button>
+            ${word ? '<span class="pill">' + icon('lock') + 'Guardada · En espera</span>' : ''}</div>
+        </form>
+      </section>
+      ${connectedMode ? '' : `<section class="panel card" aria-labelledby="clock-title">
+        <div class="card-title"><span class="gain">${icon('clock')}</span><h2 id="clock-title">Fecha de prueba</h2></div>
+        <p class="muted">Cambia el día de prueba para consultar la liga o simular altas, bajas y cierres de mes.</p>
+        <form id="clock-form">
+          <div class="fields"><label><span class="field-label">Fecha simulada</span>
+            <input class="field-input" name="day" type="date" min="${FIRST_MONTH}-01" max="${LAST_DAY}" value="${state.clock.day}" required></label></div>
+          <p class="form-error" role="alert" hidden></p>
+          <button class="button" type="submit">Aplicar fecha</button>
+        </form>
+        <div class="actions admin-controls">
+          <button class="button button-small" type="button" data-clock="next">Día siguiente</button>
+          <button class="button button-small" type="button" data-clock="month">Mes siguiente</button>
+          <button class="button button-small button-text" type="button" data-clock="default">Volver al día de ejemplo</button>
+        </div>
+      </section>`}
+    </div>
+    ${adminRoster()}`;
+}
+
+const views = { hoy: todayView, mes: monthView, evolucion: evolutionView, medallas: medalView, admin: adminView };
+
+function ensureActiveProfile() {
+  const roster = leagueMonth(state, state.clock.day.slice(0, 7)).groups.flat();
+  if (!roster.includes(state.player) && roster.length) {
+    state.player = roster.includes(DEFAULT_PLAYER) ? DEFAULT_PLAYER : roster[0];
+    selectedPlayers = new Set([state.player]);
+    filterGroup = null;
+    accordions.delete('hoy');
+  }
+}
+
+function navigationSnapshot() {
+  return { view: current, selectedDay, selectedMonth, medalMonth, evolutionEnd,
+    evolutionRange, selectedPlayers: [...selectedPlayers], filterGroup };
+}
+
+function rememberNavigation(method = 'replaceState', url = location.href) {
+  history[method]({ wordleTaos: navigationSnapshot() }, '', url);
+}
+
+function restoreNavigation(entry, top = true) {
+  if (!state || (location.hash === '#main' && top)) return;
+  current = route();
+  const saved = entry?.wordleTaos;
+  if (saved?.view === current) {
+    const today = state.clock.day;
+    const month = today.slice(0, 7);
+    const lastClosed = monthShift(month, -1);
+    const first = firstMonth(state);
+    const boundedMonth = (value, latest) =>
+      validDay(value + '-01', connectedMode) && value >= first && value <= latest ? value : latest;
+    selectedDay = validDay(saved.selectedDay, connectedMode) && saved.selectedDay >= first + '-01' && saved.selectedDay <= today ? saved.selectedDay : today;
+    selectedMonth = boundedMonth(saved.selectedMonth, month);
+    medalMonth = boundedMonth(saved.medalMonth, lastClosed);
+    evolutionEnd = boundedMonth(saved.evolutionEnd, month);
+    evolutionRange = ['6', '12', 'all'].includes(saved.evolutionRange) ? saved.evolutionRange : '6';
+    selectedPlayers = new Set((saved.selectedPlayers ?? [state.player]).filter((id) => playerById(state, id)));
+    filterGroup = [1, 2, 3, 4].includes(saved.filterGroup) ? saved.filterGroup : null;
+  }
+  render({ top });
+}
+
+function render({ top = false, focus } = {}) {
+  if (connectedMode && current === 'admin' && !state.admin) {
+    current = 'hoy';
+    rememberNavigation('replaceState', '#hoy');
+  } else {
+    rememberNavigation();
+  }
+  renderAccount();
+  renderNav();
+  main.innerHTML = views[current]();
+  if (top) {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    main.focus({ preventScroll: true });
+  } else if (focus) {
+    main.querySelector(focus)?.focus({ preventScroll: true });
+  }
+}
+
+function jump(view, recordSameView = false) {
+  if (current !== view || recordSameView) {
+    current = view;
+    rememberNavigation('pushState', '#' + view);
+  }
+  render({ top: true });
+}
+
+function changeClock(day) {
+  if (!validDay(day)) throw new Error('Comprueba la fecha de prueba.');
+  state.clock = { day, time: DEMO_TIME };
+  invalidateHistory(state);
+  ensureActiveProfile();
+  selectedDay = day;
+  selectedMonth = day.slice(0, 7);
+  evolutionEnd = selectedMonth;
+  medalMonth = monthShift(selectedMonth, -1);
+  persist();
+  render();
+  message('Fecha de prueba actualizada.');
+}
+
+function adjustPeriod(kind, step) {
+  const month = state.clock.day.slice(0, 7);
+  const before = kind === 'day' ? selectedDay : kind === 'month' ? selectedMonth :
+    kind === 'medal' ? medalMonth : evolutionEnd;
+  if (kind === 'day') selectedDay = step ? dateShift(selectedDay, step) : state.clock.day;
+  if (kind === 'month') selectedMonth = step ? monthShift(selectedMonth, step) : month;
+  if (kind === 'medal') medalMonth = step ? monthShift(medalMonth, step) : monthShift(month, -1);
+  if (kind === 'evolution') evolutionEnd = step ? monthShift(evolutionEnd, step) : month;
+  const after = kind === 'day' ? selectedDay : kind === 'month' ? selectedMonth :
+    kind === 'medal' ? medalMonth : evolutionEnd;
+  if (after !== before) rememberNavigation('pushState', '#' + current);
+  render({ focus: '[data-period="' + kind + '"][data-step="' + step + '"]:not(:disabled)' });
+}
+
+document.addEventListener('click', async (event) => {
+  const target = event.target.closest('button');
+  const menu = document.getElementById('account-menu');
+  if (menu?.open && !menu.contains(event.target)) menu.open = false;
+  const link = event.target.closest('.brand, #navigation a');
+  if (link && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+    event.preventDefault();
+    if (state) jump(link.hash.slice(1));
+    return;
+  }
+  if (!target) return;
+  if (target.hasAttribute('data-sign-out')) {
+    if (working) return;
+    working = true;
+    try {
+      const { error } = await supabase.auth.signOut({ scope: 'local' });
+      if (error) message('No se pudo cerrar la sesión. Inténtalo de nuevo.');
+    } finally { working = false; }
+    return;
+  }
+  if (target.hasAttribute('data-connect')) {
+    if (!working) await startConnection();
+    return;
+  }
+  const { profile, period, step, evolve, range, playerFilter, selectGroup, clock, departure } = target.dataset;
+  if (profile) {
+    state.player = profile;
+    persist();
+    accordions.delete('hoy');
+    selectedPlayers = new Set([profile]);
+    filterGroup = null;
+    render();
+    document.querySelector('#account-menu summary').focus({ preventScroll: true });
+  } else if (period) {
+    adjustPeriod(period, Number(step));
+  } else if (target.hasAttribute('data-theme-toggle')) {
+    const theme = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem(THEME_STORAGE, theme);
+    updateThemeButton();
+  } else if (target.hasAttribute('data-sample')) {
+    const field = document.getElementById('result-input');
+    field.value = sampleResult(selectedDay);
+    field.focus();
+    field.setSelectionRange(0, 0);
+  } else if (evolve) {
+    selectedPlayers = new Set([evolve]);
+    const groups = leagueMonth(state, state.clock.day.slice(0, 7)).groups;
+    filterGroup = groupNumber(groups, evolve) || 1;
+    evolutionEnd = state.clock.day.slice(0, 7);
+    jump('evolucion', true);
+  } else if (range) {
+    evolutionRange = range;
+    render({ focus: '[data-range="' + range + '"]' });
+  } else if (playerFilter) {
+    if (selectedPlayers.has(playerFilter)) selectedPlayers.delete(playerFilter);
+    else selectedPlayers.add(playerFilter);
+    render({ focus: '[data-player-filter="' + playerFilter + '"]' });
+  } else if (selectGroup) {
+    const groups = leagueMonth(state, state.clock.day.slice(0, 7)).groups;
+    const ids = groups[Number(selectGroup) - 1];
+    if (ids.every((id) => selectedPlayers.has(id))) ids.forEach((id) => selectedPlayers.delete(id));
+    else ids.forEach((id) => selectedPlayers.add(id));
+    render({ focus: '[data-select-group="' + selectGroup + '"]' });
+  } else if (target.hasAttribute('data-clear-players')) {
+    selectedPlayers.clear();
+    render({ focus: '[data-clear-players]' });
+  } else if (departure && current === 'admin') {
+    if (working) return;
+    target.disabled = true;
+    working = true;
+    try {
+      const cancel = target.dataset.cancel === 'true';
+      let date;
+      if (connectedMode) {
+        const updated = await queryLeague(supabase, 'change_departure', { p_player_id: departure, p_cancel: cancel });
+        replaceSnapshot(updated);
+        date = playerById(state, departure).leftOn;
+      } else {
+        date = changeDeparture(state, departure, cancel);
+        persist();
+      }
+      render({ focus: '[data-departure="' + departure + '"]' });
+      message(date ? 'Baja programada para el ' + dateDisplay(date) + '.' : 'Baja anulada.');
+    } catch (error) {
+      const field = document.getElementById('roster-error');
+      if (field) {
+        field.textContent = error.message;
+        field.hidden = false;
+      }
+    } finally {
+      target.disabled = false;
+      working = false;
+    }
+  } else if (clock && current === 'admin' && !connectedMode) {
+    const day = clock === 'next' ? dateShift(state.clock.day, 1) :
+      clock === 'month' ? monthShift(state.clock.day.slice(0, 7), 1) + '-01' : DEMO_DAY;
+    try { changeClock(day); }
+    catch (error) { issue(document.getElementById('clock-form'), error); }
+  }
+});
+
+main.addEventListener('change', (event) => {
+  if (event.target.id === 'filter-group') {
+    filterGroup = Number(event.target.value);
+    render({ focus: '#filter-group' });
+  }
+});
+
+main.addEventListener('toggle', (event) => {
+  if (!event.target.isConnected) return;
+  if (event.target.id === 'categories') accordions.set('categories', event.target.open);
+  const group = Number(event.target.dataset.groupDetails);
+  if (!group) return;
+  const expanded = accordions.get(current);
+  if (event.target.open) expanded?.add(group);
+  else expanded?.delete(group);
+}, true);
+
+function fillLetters(input, value) {
+  const fields = [...input.form.querySelectorAll('input[name="letter"]')];
+  const upper = value.toLocaleUpperCase('es');
+  const start = upper.length === 5 ? 0 : fields.indexOf(input);
+  if (!/^[A-ZÑ]{1,5}$/u.test(upper) || value.length !== upper.length || upper.length + start > fields.length) {
+    input.value = '';
+    issue(input.form, new Error('Usa solo letras de la A a la Z o Ñ, sin acentos ni espacios.'));
+    return;
+  }
+  [...upper].forEach((letter, index) => { fields[start + index].value = letter; });
+  input.form.querySelector('.form-error').hidden = true;
+  const next = fields[Math.min(start + upper.length, fields.length - 1)];
+  if (next !== input) {
+    next.focus();
+    next.select();
+  }
+}
+
+main.addEventListener('input', (event) => {
+  if (event.target.name === 'letter' && event.target.value && !event.isComposing) {
+    fillLetters(event.target, event.target.value);
+  }
+});
+
+main.addEventListener('paste', (event) => {
+  if (event.target.name === 'letter') {
+    event.preventDefault();
+    fillLetters(event.target, event.clipboardData.getData('text'));
+  }
+});
+
+main.addEventListener('keydown', (event) => {
+  if (event.target.name === 'letter' && event.key === 'Backspace' && !event.target.value) {
+    const previous = event.target.previousElementSibling;
+    previous?.focus();
+    previous?.select();
+  }
+});
+
+main.addEventListener('focusin', (event) => {
+  if (event.target.name === 'letter') event.target.select();
+});
+
+main.addEventListener('submit', async (event) => {
+  const form = event.target;
+  event.preventDefault();
+  if (working) return;
+  working = true;
+  const submit = form.querySelector('button[type="submit"]');
+  if (submit) submit.disabled = true;
+  try {
+    if (form.id === 'login-form' || form.id === 'password-form') {
+      await submitAccount(form);
+    } else if (form.id === 'result-form') {
+      const raw = form.elements.result.value;
+      let attempt;
+      if (connectedMode) {
+        const day = selectedDay;
+        parseResult(raw, day);
+        const updated = await queryLeague(supabase, 'record_result', { p_day: day, p_shared_result: raw });
+        if (!session) return;
+        attempt = updated.results[day]?.[updated.player];
+        if (!attempt) throw new Error('No se ha podido confirmar el registro. Vuelve a intentarlo.');
+        replaceSnapshot(updated);
+      } else {
+        attempt = saveResult(state, leagueMonth(state, selectedDay.slice(0, 7), selectedDay).groups, selectedDay, raw);
+        invalidateHistory(state);
+        persist();
+      }
+      render();
+      message('Resultado ' + attempt + '/6 guardado.');
+    } else if (current === 'admin' && form.id === 'word-form') {
+      const raw = [...form.querySelectorAll('input[name="letter"]')].map((field) => field.value).join('');
+      if (connectedMode) {
+        replaceSnapshot(await queryLeague(supabase, 'save_word', { p_day: form.dataset.day, p_word: raw }));
+      } else {
+        saveWord(state, form.dataset.day, raw);
+        persist();
+      }
+      render();
+      message('Palabra guardada. Se publicará mañana.');
+    } else if (current === 'admin' && form.id === 'clock-form' && !connectedMode) {
+      changeClock(form.elements.day.value);
+    } else if (current === 'admin' && form.id === 'new-player-form') {
+      const name = form.elements.playerName.value.trim().replace(/\s+/gu, ' ');
+      if (connectedMode) {
+        replaceSnapshot(await queryLeague(supabase, 'add_player', { p_name: name }));
+      } else {
+        addPlayer(state, name);
+        persist();
+      }
+      render({ focus: '#new-player-form input' });
+      message(name + ' se ha incorporado al grupo 4.');
+    }
+  } catch (error) {
+    issue(form, error);
+  } finally {
+    working = false;
+    if (submit) submit.disabled = false;
+  }
+});
+
+window.addEventListener('popstate', (event) => restoreNavigation(event.state));
+window.addEventListener('hashchange', () => {
+  if (route() !== current) restoreNavigation(history.state);
+});
+
+window.addEventListener('storage', (event) => {
+  if (event.key === THEME_STORAGE) {
+    document.documentElement.dataset.theme = event.newValue === 'light' ? 'light' : 'dark';
+    updateThemeButton();
+  }
+  if (connectedMode || event.key !== STORAGE) return;
+  const oldDay = state.clock.day;
+  state = loadState();
+  ensureActiveProfile();
+  if (state.clock.day !== oldDay) {
+    selectedDay = state.clock.day;
+    selectedMonth = state.clock.day.slice(0, 7);
+    medalMonth = monthShift(selectedMonth, -1);
+    evolutionEnd = selectedMonth;
+  }
+  render();
+});
+
+function renderAccess(error = '', loading = false) {
+  navigation.hidden = true;
+  navigation.innerHTML = '';
+  account.innerHTML = `<button class="button button-icon theme-button" type="button" id="theme-button" data-theme-toggle></button>`;
+  updateThemeButton();
+  const failure = error ? '<p class="form-error" role="alert">' + escape(error) + '</p>' : '';
+  let content = '<p class="muted" role="status">Conectando con la liga…</p>';
+  if (!loading && session && passwordSetup) {
+    content = `<form id="password-form" class="auth-form">
+      <label class="field-label">Crea tu contraseña
+        <input class="field-input" type="password" name="password" autocomplete="new-password" minlength="8" required>
+      </label>
+      <p class="form-error" role="alert" hidden></p>
+      <button class="button button-primary" type="submit">Guardar contraseña</button>
+      <button class="button button-text" type="button" data-sign-out>Salir</button>
+    </form>`;
+  } else if (!loading && session) {
+    content = failure + '<div class="actions"><button type="button" class="button" data-connect>Volver a intentar</button><button type="button" class="button button-text" data-sign-out>Cerrar sesión</button></div>';
+  } else if (!loading && !supabase) {
+    content = failure + '<button type="button" class="button" data-connect>Volver a intentar</button>';
+  } else if (!loading) {
+    content = `<p class="muted">Entra con la cuenta de tu invitación.</p>${failure}
+      <form id="login-form" class="auth-form">
+        <label class="field-label">Correo electrónico
+          <input class="field-input" type="email" name="email" autocomplete="username" required>
+        </label>
+        <label class="field-label">Contraseña
+          <input class="field-input" type="password" name="password" autocomplete="current-password" required>
+        </label>
+        <p class="form-error" role="alert" hidden></p>
+        <button class="button button-primary" type="submit">Entrar en la liga</button>
+      </form>`;
+  }
+  main.innerHTML = `<section class="panel card auth-card" aria-labelledby="auth-title"><h1 id="auth-title">La Palabrita</h1>${content}</section>`;
+}
+
+function replaceSnapshot(snapshot) {
+  const changedDay = !state || state.clock.day !== snapshot.clock.day;
+  const changedPlayer = !state || state.player !== snapshot.player;
+  state = snapshot;
+  if (changedPlayer || changedDay) {
+    selectedDay = state.clock.day;
+    selectedMonth = selectedDay.slice(0, 7);
+    medalMonth = monthShift(selectedMonth, -1);
+    evolutionEnd = selectedMonth;
+  }
+  if (changedPlayer) {
+    selectedPlayers = new Set([state.player]);
+    filterGroup = null;
+    accordions.clear();
+  }
+}
+
+async function startConnection() {
+  working = true;
+  renderAccess('', true);
+  try {
+    if (!supabase) {
+      supabase = await connectSupabase();
+      supabase.auth.onAuthStateChange((event, nextSession) => {
+        const previousAccount = session?.user.id;
+        session = nextSession;
+        if (event === 'SIGNED_IN' && state && previousAccount !== session?.user.id) {
+          window.location.reload();
+        }
+        if (event === 'PASSWORD_RECOVERY') passwordSetup = true;
+        if (event === 'SIGNED_OUT') {
+          state = null;
+          passwordSetup = false;
+          renderAccess();
+        }
+      });
+    }
+    const { data, error } = await supabase.auth.getSession();
+    if (error) throw new Error('No se pudo recuperar tu sesión. Vuelve a intentarlo.');
+    session = data.session;
+    if (!session || passwordSetup) renderAccess();
+    else {
+      replaceSnapshot(await queryLeague(supabase));
+      restoreNavigation(history.state, false);
+    }
+  } catch (error) {
+    renderAccess(error.message);
+  } finally { working = false; }
+}
+
+async function submitAccount(form) {
+  if (form.id === 'password-form') {
+    const { error } = await supabase.auth.updateUser({ password: form.elements.password.value });
+    if (error) throw new Error('No se pudo guardar la contraseña. Comprueba los requisitos o pide una nueva invitación.');
+    passwordSetup = false;
+  } else {
+    const { error } = await supabase.auth.signInWithPassword({
+      email: form.elements.email.value.trim(),
+      password: form.elements.password.value
+    });
+    if (error) throw new Error('No se pudo iniciar sesión. Comprueba tu correo y contraseña.');
+  }
+  await startConnection();
+}
+
+if (connectedMode) {
+  startConnection();
+  document.addEventListener('visibilitychange', async () => {
+    if (document.hidden || !state || !session || working || main.querySelector('textarea')?.value) return;
+    const previous = state;
+    try {
+      const updated = await queryLeague(supabase);
+      if (!working && state === previous && !main.querySelector('textarea')?.value) {
+        replaceSnapshot(updated);
+        render();
+      }
+    } catch {
+      // Keep the last confirmed standings visible while offline.
+    }
+  });
+} else {
+  ensureActiveProfile();
+  restoreNavigation(history.state, false);
+}
