@@ -471,3 +471,8 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .auth-form { display: grid; gap: 12px; margin-top: 16px; }
 .auth-form .field-input { display: block; width: 100%; margin-top: 5px; }
 .auth-form .button-primary { justify-self: start; }
+
+.chart .archive-gridline { stroke: var(--line); stroke-width: 1; }
+.chart .chart-point[data-group="null"] { fill: var(--surface); }
+.rank-chip[data-group="null"] { background: var(--surface-raised); color: var(--text); border-color: var(--line); }
+.category-table .player-link { white-space: nowrap; }
