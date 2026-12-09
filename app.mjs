@@ -4,7 +4,7 @@ import {
   firstMonth, firstMonthlyRecord, freshState, galiciaDay, gameNumber, invalidateHistory, leagueMonth, monthEnd, monthLabel,
   monthShift, monthlyRecord, openRound, parseResult, playerById, readResult, readWord, rosterPlayers, sampleResult,
   saveResult, saveWord, validDay
-} from './league.mjs?v=20261209';
+} from './league.mjs?v=20261210-1';
 import { connectedMode, connectSupabase, queryHistory, queryLeague } from './supabase.mjs?v=20261209';
 
 const icons = {
@@ -77,10 +77,11 @@ let supabase;
 let session;
 let passwordSetup = /(?:^|[#&])type=(?:invite|recovery)(?:&|$)/.test(location.hash);
 let working = false;
+let pastWordDay = null;
 
 function route() {
   const value = location.hash.slice(1);
-  return navItems.some(([id]) => id === value) ? value : 'hoy';
+  return value === 'ayuda' || navItems.some(([id]) => id === value) ? value : 'hoy';
 }
 
 function persist() {
@@ -188,14 +189,14 @@ function periodHeader(label, kind, previousDisabled, nextDisabled, placement = '
 }
 
 function tiles(word) {
-  return `<div class="tiles" ${word ? 'aria-label="Palabra: ' + word + '"' : 'aria-label="Palabra por publicar"'}>${Array.from(word || '·····', (char) =>
-    '<span class="tile' + (word ? '' : ' tile-empty') + '" aria-hidden="true">' + char + '</span>').join('')}</div>`;
+  return `<div class="tiles" aria-label="Palabra: ${escape(word)}">${Array.from(word,
+    (char) => '<span class="tile" aria-hidden="true">' + escape(char) + '</span>').join('')}</div>`;
 }
 
 function pasteCard(day, membership, attempt) {
   const canRegister = !attempt && membership && openRound(day, state.clock);
   const reason = attempt ? 'Ya has guardado tu resultado de hoy.' :
-    membership ? 'Puedes registrar tu partida desde las 06:00, hora de Galicia.' :
+    membership ? 'Puedes registrar tu partida durante la jornada activa.' :
     connectedMode ? 'Tu cuenta no está inscrita para esta jornada.' : 'Elige un perfil de jugador inscrito.';
   return `<section class="paste-card">
     <button class="button button-primary paste-result-button" type="button" data-paste-result
@@ -216,24 +217,18 @@ function pasteCard(day, membership, attempt) {
   </section>`;
 }
 
-function personalResult(attempt, position, group) {
-  const score = attempt ? '<strong class="personal-attempt">' + attempt + '/6</strong>' : '<span class="muted">Sin resultado registrado</span>';
-  const placement = position == null ? '' : personalPlacement(position, group);
+function personalResult(attempt, position, group, word) {
+  const score = attempt ? '<strong class="personal-attempt">' + attempt + '/6</strong>' : '<span class="muted">Falta</span>';
+  const separator = '<span class="personal-divider" aria-hidden="true">·</span>';
+  const placement = position == null ? '' : separator + personalPlacement(position, group);
+  const solution = word ? separator + tiles(word) : '';
   return `<section class="panel personal-result" aria-label="Tu resultado">
-    <h2>Tú:</h2>${score}${placement}</section>`;
+    <h2>Tú:</h2>${score}${placement}${solution}</section>`;
 }
 
 function personalPlacement(position, group) {
   const label = position == null ? 'Grupo ' + group + ', sin puesto todavía' : 'Puesto general ' + position + ' en el grupo ' + group;
   return `<span class="personal-position" aria-label="${label}">${position == null ? '—' : position + 'º'}/G${group}</span>`;
-}
-
-function wordCard(day) {
-  const word = readWord(state, day);
-  return `<aside class="panel word-card" aria-labelledby="word-title">
-    <h2 id="word-title">Palabra</h2>
-    ${word ? tiles(word) : '<span class="muted">Sin publicar</span>'}
-  </aside>`;
 }
 
 const medalSymbols = ['🥇', '🥈', '🥉'];
@@ -275,7 +270,7 @@ function tableRows(rows, group, day, previous, zones) {
       const comparable = before?.overallPosition != null && row.overallPosition != null;
       const change = comparable ? before.overallPosition - row.overallPosition : 0;
       const resultText = !visible && !mine ? '<span class="result-hidden" aria-label="Oculto">' + icon('lock') + '</span>' :
-        result ? '<span class="result-cell ' + (result === 'X' ? 'fail' : '') + '">' + result + '/6</span>' : '<span class="muted" aria-label="Sin partida">--</span>';
+        result ? '<span class="result-cell ' + (result === 'X' ? 'fail' : '') + '">' + result + '/6</span>' : '<span class="muted">Falta</span>';
       const changeText = change ? `<span class="movement ${change > 0 ? 'gain' : 'loss'}" aria-label="${change > 0 ? 'Sube' : 'Baja'} ${Math.abs(change)} puestos">${icon(change > 0 ? 'up' : 'down')}${Math.abs(change)}</span>` :
         '<span class="muted" aria-label="' + (comparable ? 'Sin cambios' : 'Sin comparación de puestos') + '">–</span>';
       specificCells = '<td>' + resultText + '</td><td class="points">' + averageLabel(row.average) + '</td><td>' + changeText + '</td>';
@@ -284,8 +279,8 @@ function tableRows(rows, group, day, previous, zones) {
         '<td>' + zoneBadge(marker?.zone, marker?.medal) + '</td>';
     }
     const zone = marker?.zone ? ' data-month-zone="' + marker.zone + '"' : '';
-    const dailyBadge = daily && ['up', 'down', 'medal'].includes(marker?.zone) ? zoneBadge(marker.zone, marker.medal) : '';
-    return `<tr class="${mine ? 'is-self' : ''}"${zone}><td class="pos">${row.overallPosition ?? '—'}${dailyBadge}</td><td>${playerLink(player, daily ? nameOf(player) : monthlyNameOf(player))}</td>${specificCells}</tr>`;
+    const dailyBadge = daily ? (marker?.zone ? zoneBadge(marker.zone, marker.medal) : '<span aria-hidden="true"></span>') : '';
+    return `<tr class="${mine ? 'is-self' : ''}"${zone}><td class="pos">${daily ? `<span class="daily-position"><span>${row.overallPosition ?? '—'}</span>${dailyBadge}</span>` : row.overallPosition ?? '—'}</td><td>${playerLink(player, daily ? nameOf(player) : monthlyNameOf(player))}</td>${specificCells}</tr>`;
   }).join('');
 }
 
@@ -300,9 +295,13 @@ function groupTable(rows, group, day, previous, zones, title) {
   </table>`;
 }
 
+function historicalBoundaries(month) {
+  const first = month < '2025-01' ? 8 : 9;
+  return [first, first + 10, first + 20, Infinity];
+}
+
 function historicalGroups(month, rows, medals) {
-  const firstGroupSize = month < '2025-01' ? 8 : 9;
-  const lastPositions = [firstGroupSize, firstGroupSize + 10, firstGroupSize + 20, Infinity];
+  const lastPositions = historicalBoundaries(month);
   const ranked = lastPositions.map(() => []);
   const zones = new Map(medals.map(({ id, medalIndex }) => [id, { zone: 'medal', medal: medalIndex }]));
   for (const row of rows) {
@@ -364,18 +363,20 @@ function todayView() {
   const ownPosition = attempt && see
     ? data?.ranked[group - 1]?.find(({ id }) => id === state.player)?.overallPosition
     : null;
-  const personal = !today || attempt ? personalResult(attempt, ownPosition, group) : '';
+  const personal = personalResult(attempt, ownPosition, group, today ? null : readWord(state, day));
+  const canEnterWord = today && attempt && (!connectedMode || state.admin) && !state.words[day];
   const hasStandings = data?.groups.some((ids) => ids.length);
   const zones = see && hasStandings ? monthlyZones(data, month, day) : null;
-  return `<div class="today-entry">${personal}${today ? pasteCard(day, group, attempt) : wordCard(day)}</div>
-    <div class="today-period">${calendarControls('day', day <= firstDailyDate(), today)}</div>
+  return `<div class="today-period">${calendarControls('day', day <= firstDailyDate(), today)}</div>
+    <div class="today-entry">${personal}${today ? pasteCard(day, group, attempt) : ''}
+      ${canEnterWord ? `<details class="panel info today-word-entry"><summary>Registrar la palabra</summary>${wordForm('today-word-form', day)}</details>` : ''}
+    </div>
     <section class="today-ranking" aria-labelledby="day-ranking">
       <header class="today-ranking-heading">
         <h1 id="day-ranking">Clasificación</h1>
         <span aria-label="Partida ${gameNumber(day)}">#${gameNumber(day)}</span>
         <time datetime="${day}">${dateDisplay(day)}</time>
       </header>
-      ${!see ? '<p class="notice">' + icon('lock') + 'Registra tu resultado para ver los de los demás.</p>' : ''}
       ${hasStandings ? standings(data, day, previous, zones) : '<p class="panel empty">No hay clasificación diaria para esta fecha.</p>'}
     </section>`;
 }
@@ -471,8 +472,15 @@ function monthView() {
   return `${periodHeader(capitalize(monthLabel(month)), 'month', month === firstMonthlyRecord(state), !closed, placement)}
     ${standings(groups, null, null, groups.zones)}
     ${categoryTable(groups, month)}
-    ${closed && !data.archived ? movementList(data) : ''}
-    <details class="section panel info"><summary>Cómo se calcula la clasificación</summary>
+    ${closed && !data.archived ? movementList(data) : ''}`;
+}
+
+function helpView() {
+  return `<header class="page-head"><h1>Ayuda</h1></header>
+    <section class="panel card help-section" aria-labelledby="help-daily"><h2 id="help-daily">Jornada diaria</h2>
+      <p>Registra tu resultado para ver el de los demás. La jornada empieza a las 06:00 y termina a las 05:59 del día siguiente, hora de Galicia. La palabra se muestra cuando comienza la jornada siguiente.</p>
+    </section>
+    <section class="section panel card help-section" aria-labelledby="help-scoring"><h2 id="help-scoring">Cómo se calcula la clasificación</h2>
       <p>La media es la suma de los intentos dividida entre las partidas jugadas más las faltas. Cada acierto cuenta por sus intentos, de 1 a 6. Un X/6 y una falta valen 7. El X/6 cuenta como partida jugada y la falta se cuenta al cerrar el día, desde el día 1 del mes.</p>
       <div class="calculation-example">
         <strong>Ejemplo por frecuencias</strong>
@@ -481,8 +489,9 @@ function monthView() {
       </div>
       <p>La clasificación se ordena de menor a mayor media. Los empates comparten puesto durante el mes. Al cierre se aplican, por orden, menos faltas y más resultados de 1/6, 2/6, 3/6, 4/6, 5/6 y 6/6.</p>
       <p>Ascienden los tres primeros de los grupos 2, 3 y 4. Descienden los tres últimos de los grupos 1, 2 y 3. Si queda una vacante, asciende el siguiente mejor del grupo inferior.</p>
-    </details>`;
+    </section>`;
 }
+
 
 function medalPodium(medals) {
   const byPlace = new Map(medals.map((row, index) => [row.medalIndex ?? index, row]));
@@ -511,19 +520,23 @@ function medalView() {
       });
     }
   }
-  const ranking = [...totals].sort(([aId, a], [bId, b]) =>
-    b[0] - a[0] || b[1] - a[1] || b[2] - a[2] || nameOf(aId).localeCompare(nameOf(bId), 'es'));
-  const heading = available ? 'h2' : 'h1';
+  const compareMedals = (a, b) => b[0] - a[0] || b[1] - a[1] || b[2] - a[2];
+  const sorted = [...totals].sort(([aId, a], [bId, b]) =>
+    compareMedals(a, b) || nameOf(aId).localeCompare(nameOf(bId), 'es'));
+  let position = 0;
+  const ranking = sorted.map(([id, counts], index) => {
+    if (!index || compareMedals(counts, sorted[index - 1][1])) position = index + 1;
+    return { id, counts, position };
+  });
   return `${available ? periodHeader(capitalize(monthLabel(medalMonth)), 'medal', medalMonth === firstMonthlyRecord(state), medalMonth === lastClosed) : ''}
-    <section class="medal-overview" aria-labelledby="medal-title">
-      <div class="section-head"><${heading} id="medal-title">Medallas</${heading}></div>
+    <section class="medal-overview" aria-label="Podio mensual">
       ${data?.archived && data.medals.length < 3 ? '<p class="notice">El archivo no recoge todos los puestos del podio de este mes.</p>' : ''}
       ${data ? medalPodium(data.medals) : '<p class="panel empty">Todavía no hay meses cerrados.</p>'}
     </section>
     ${ranking.length ? `<section class="section" aria-labelledby="medal-ranking">
       <div class="section-head"><h2 id="medal-ranking">Medallero histórico</h2></div>
       <div class="panel table-scroll"><table class="compact-table medal-table"><thead><tr><th scope="col" aria-label="Posición">#</th><th scope="col">Jugador</th><th scope="col">Oro</th><th scope="col">Plata</th><th scope="col">Bronce</th><th scope="col">Total</th></tr></thead>
-      <tbody>${ranking.map(([id, counts], index) => `<tr><td>${index + 1}</td><td>${playerLink(id)}</td>${counts.map((count) => '<td>' + count + '</td>').join('')}<td class="medal-total">${counts.reduce((sum, count) => sum + count, 0)}</td></tr>`).join('')}</tbody></table></div>
+      <tbody>${ranking.map(({ id, counts, position }) => `<tr><td>${position}</td><td>${playerLink(id)}</td>${counts.map((count) => '<td>' + count + '</td>').join('')}<td class="medal-total">${counts.reduce((sum, count) => sum + count, 0)}</td></tr>`).join('')}</tbody></table></div>
     </section>` : ''}`;
 }
 
@@ -539,14 +552,14 @@ function shortMonthLabel(month) {
 
 function chartView(months, series, now, groupSizes, overallMax) {
   if (!series.length) return '<p class="empty">Selecciona al menos un jugador para ver su evolución.</p>';
-  const width = Math.max(650, months.length * 54 + 78);
-  const height = 455;
-  const left = 54;
-  const right = 30;
+  const width = Math.max(300, months.length * 33 + 45);
+  const height = 345;
+  const left = 33;
+  const right = 18;
   const top = 14;
   const bottom = 37;
   const laneHeight = (height - top - bottom) / groupSizes.length;
-  const x = (index) => months.length === 1 ? (left + width - right) / 2 : left + 10 + index * (width - left - right - 20) / (months.length - 1);
+  const x = (index) => months.length === 1 ? (left + width - right) / 2 : left + 15 + index * (width - left - right - 15) / (months.length - 1);
   const y = ({ group, position, overallPosition }) => overallMax
     ? top + 8 + (overallPosition - 1) * (height - top - bottom - 16) / (overallMax - 1)
     : top + (group - 1) * laneHeight + 17 + (position - 1) * (laneHeight - 34) / (groupSizes[group - 1] - 1);
@@ -556,22 +569,30 @@ function chartView(months, series, now, groupSizes, overallMax) {
     const color = playerColor(id);
     const segments = points.map((point, index) =>
       point && points[index - 1] ? `<line x1="${x(index - 1)}" y1="${y(points[index - 1])}" x2="${x(index)}" y2="${y(point)}" style="stroke:${color}" stroke-width="2.3" ${index === currentIndex ? 'stroke-dasharray="5 4"' : ''}/>` : '').join('');
-    const markers = points.map((point, index) => point ?
-      `<circle class="chart-point" data-group="${point.group}" cx="${x(index)}" cy="${y(point)}" r="4.3" style="stroke:${color}" stroke-width="1.4"><title>${escape(nameOf(id))} · ${monthLabel(months[index])}${point.group ? ' · G' + point.group : ''} · ${point.overallPosition}º general</title></circle>` : '').join('');
+    const markers = points.map((point, index) => {
+      if (!point) return '';
+      const month = capitalize(monthLabel(months[index]));
+      const value = point.overallPosition + 'º/G' + point.group;
+      return `<g class="chart-marker" role="button" tabindex="0" data-point-player="${id}" data-month="${month}" data-value="${value}"
+        aria-label="${escape(nameOf(id))} · ${month} · ${value}" aria-pressed="false">
+        <circle class="chart-hit" cx="${x(index)}" cy="${y(point)}" r="10"/>
+        <circle class="chart-point" data-group="${point.group}" cx="${x(index)}" cy="${y(point)}" r="4.3" style="stroke:${color};stroke-width:1.4"/>
+      </g>`;
+    }).join('');
     return segments + markers;
   }).join('');
   return `<div class="chart-shell" tabindex="0" aria-label="Desplazar gráfica de grupos">
-    <svg class="chart" style="min-width:${width}px" viewBox="0 0 ${width} ${height}" role="img" aria-label="${overallMax ? 'Evolución del puesto general por mes.' : 'Evolución de G1 a G4. El eje indica el puesto dentro de cada grupo.'}">
+    <svg class="chart" style="width:${width}px" viewBox="0 0 ${width} ${height}" role="group" aria-label="${overallMax ? 'Evolución del puesto general por mes.' : 'Evolución de G1 a G4. El eje indica el puesto dentro de cada grupo.'}">
       ${overallMax ? ticks.map((rank) => {
         const line = y({ overallPosition: rank });
         return `<line class="archive-gridline" x1="${left}" y1="${line}" x2="${width - right}" y2="${line}"/>
-          <text x="${left - 8}" y="${line + 4}" text-anchor="end">${rank}º</text>`;
+          <text x="${left - 4}" y="${line + 4}" text-anchor="end">${rank}º</text>`;
       }).join('') : groupSizes.map((size, index) => {
         const group = index + 1;
         const laneTop = top + index * laneHeight;
         return `<g data-group="${group}">
           <rect class="chart-band" x="${left}" y="${laneTop + 1}" width="${width - left - right}" height="${laneHeight - 2}" rx="5"/>
-          <text class="chart-group" x="${left - 20}" y="${laneTop + laneHeight / 2 + 4}" text-anchor="end">G${group}</text>
+          <text class="chart-group" x="${left - 16}" y="${laneTop + laneHeight / 2 + 4}" text-anchor="end">G${group}</text>
           <text x="${left - 5}" y="${y({ group, position: 1 }) + 4}" text-anchor="end">1º</text>
           <text x="${left - 5}" y="${y({ group, position: size }) + 4}" text-anchor="end">${size}º</text>
         </g>`;
@@ -580,25 +601,31 @@ function chartView(months, series, now, groupSizes, overallMax) {
       ${traces}
       ${months.map((month, index) => `<text x="${x(index)}" y="${height - 13}" text-anchor="middle">${shortMonthLabel(month)}</text>`).join('')}
     </svg></div>
+    <p class="chart-selection" role="status" hidden></p>
     <div class="legend">${series.map(({ id }) => `<span><i style="--color:${playerColor(id)}"></i>${playerName(id)}</span>`).join('')}</div>`;
 }
 
-function evolutionTable(months, snapshots, now, currentOrder) {
+function evolutionTable(months, snapshots, now) {
   const historicalOrder = [...snapshots].reverse().flatMap((snapshot) => [...snapshot.keys()]);
-  const present = new Set(historicalOrder);
-  const ids = [...new Set([...currentOrder, ...historicalOrder])].filter((id) => present.has(id));
+  const latest = snapshots.at(-1);
+  const position = (id) => latest?.get(id)?.overallPosition ?? Infinity;
+  const ids = [...new Set(historicalOrder)].sort((a, b) => {
+    const difference = position(a) - position(b);
+    return difference || nameOf(a).localeCompare(nameOf(b), 'es');
+  });
   return `<section class="section panel" aria-labelledby="history-heading">
     <div class="table-panel-heading"><h2 id="history-heading">Histórico de puestos</h2>
       <div class="group-legend" aria-label="Colores de los grupos">${GROUP_SIZES.map((_, index) => tag(index + 1)).join('')}</div></div>
-    <div class="wide-scroll table-scroll" tabindex="0" aria-label="Desplazar histórico de puestos">
-      <table class="wide-table history-table" aria-label="Puestos y grupos de cada jugador por mes">
-        <thead><tr><th class="sticky-player" scope="col">Jugador</th>${months.map((month) =>
-          `<th scope="col" title="${capitalize(monthLabel(month))}${month === now ? ' · Provisional' : ''}">${shortMonthLabel(month)}${month === now ? ' *' : ''}</th>`).join('')}</tr></thead>
-        <tbody>${ids.map((id) => `<tr${state.player === id ? ' class="is-self"' : ''}><th class="sticky-player" scope="row">${playerLink(id)}</th>
+    <div class="wide-scroll category-scroll table-scroll" tabindex="0" aria-label="Desplazar histórico de puestos">
+      <table class="category-table history-table" style="--history-month-count:${months.length}" aria-label="Puestos y grupos de cada jugador por mes">
+        <colgroup><col class="category-name"><col class="category-month-value" span="${months.length}"></colgroup>
+        <thead><tr><th class="category-player category-name-cell" scope="col">Jugador</th>${months.map((month) =>
+          `<th scope="col" title="${capitalize(monthLabel(month))}${month === now ? ' · Provisional' : ''}">${shortMonthLabel(month).replace(/^(\S{3})\S* /, '$1<br>')}${month === now ? '*' : ''}</th>`).join('')}</tr></thead>
+        <tbody>${ids.map((id) => `<tr${state.player === id ? ' class="is-self"' : ''}><th class="category-player category-name-cell" scope="row">${playerLink(id)}</th>
           ${snapshots.map((snapshot) => {
             const point = snapshot.get(id);
             return point?.position == null ? '<td class="muted">—</td>' :
-              `<td><span class="rank-chip" data-group="${point.group}" title="${point.group ? 'Grupo ' + point.group + ' · ' : ''}Puesto general ${point.overallPosition}"><strong>${point.overallPosition}º</strong></span></td>`;
+              `<td data-group="${point.group}" title="Grupo ${point.group} · Puesto general ${point.overallPosition}">${point.overallPosition}º</td>`;
           }).join('')}</tr>`).join('')}</tbody>
       </table>
     </div>
@@ -627,8 +654,13 @@ function evolutionView() {
   const first = firstMonthlyRecord(state);
   const months = evolutionMonths(evolutionEnd);
   const monthly = months.map((month) => monthlyRecord(state, month));
-  const snapshots = monthly.map(({ ranked, archived }) => new Map(ranked.flatMap((rows, index) =>
-    rows.map((row) => [row.id, { group: archived ? null : index + 1, position: row.position, overallPosition: row.overallPosition }]))));
+  const snapshots = monthly.map(({ ranked, archived }, monthIndex) => {
+    const boundaries = historicalBoundaries(months[monthIndex]);
+    return new Map(ranked.flatMap((rows, index) => rows.map((row) => [row.id, {
+      group: archived ? boundaries.findIndex((end) => row.position != null && row.position <= end) + 1 : index + 1,
+      position: row.position, overallPosition: row.overallPosition
+    }])));
+  });
   const series = [...selectedPlayers].map((id) => ({
     id, points: snapshots.map((snapshot) => snapshot.get(id)?.position == null ? null : snapshot.get(id))
   }));
@@ -661,7 +693,7 @@ function evolutionView() {
           `<button class="button button-small" type="button" data-player-filter="${id}" aria-pressed="${selectedPlayers.has(id)}"><span class="filter-dot" style="--color:${playerColor(id)}"></span>${playerName(id)}</button>`).join('')}</div>
       </div>
     </section>
-    ${evolutionTable(months, snapshots, now, currentMonth.ranked.flat().map((row) => row.id))}`;
+    ${evolutionTable(months, snapshots, now)}`;
 }
 
 function adminRoster() {
@@ -698,24 +730,38 @@ function adminRoster() {
   </section>`;
 }
 
+function wordForm(id, day, word, limit) {
+  const historical = id === 'past-word-form';
+  const dateField = historical ? `<label class="past-word-date"><span class="field-label">Fecha de la jornada</span>
+      <input class="field-input" type="date" name="wordDay" value="${day}" max="${limit}" required></label>` : '';
+  return `<form id="${id}" data-word-form data-day="${day}">
+    ${dateField}
+    ${historical && word ? '<p class="card-desc">Palabra guardada · ' + escape(word) + '</p>' : `
+      <p class="field-label" id="${id}-instructions">Cinco letras, sin acentos ni espacios.</p>
+      <div class="tiles">${Array.from({ length: 5 }, (_, index) => `<input type="text" class="tile letter-field" name="letter" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false"
+        value="${escape(word?.[index] ?? '')}" placeholder="·" aria-label="Letra ${index + 1}" aria-describedby="${id}-instructions ${id}-error">`).join('')}</div>
+      <div class="actions"><button class="button button-primary" type="submit">${icon('check')} Guardar palabra</button>
+        ${word ? '<span class="pill">' + icon('lock') + 'Guardada · En espera</span>' : ''}</div>`}
+    <p class="form-error" id="${id}-error" role="alert" hidden></p>
+  </form>`;
+}
+
 function adminView() {
-  const day = connectedMode ? state.clock.day : galiciaDay();
-  const word = state.words[day];
+  const day = state.clock.day;
+  const previous = dateShift(day, -1);
+  const oldDay = pastWordDay && pastWordDay <= previous ? pastWordDay : previous;
   return `<header class="page-head">
     <div class="context-line">${icon('settings')} Acceso del propietario</div>
-    <h1>Administración</h1><p>Gestiona los jugadores, registra la palabra de hoy${connectedMode ? '' : ' y cambia la fecha de prueba'}.</p></header>
+    <h1>Administración</h1></header>
     <div class="admin-grid">
       <section class="panel card" aria-labelledby="word-form-title">
         <div class="card-top"><div class="card-title">${icon('grid')}<h2 id="word-form-title">Palabra del día</h2></div><span class="pill">#${gameNumber(day)}</span></div>
-        <p class="card-desc">${capitalize(dayLabel(day))}. La fecha es la real de Galicia. La palabra se publica al día siguiente.</p>
-        <form id="word-form" data-day="${day}">
-          <p class="field-label" id="word-instructions">Cinco letras, sin acentos ni espacios.</p>
-          <div class="tiles">${Array.from({ length: 5 }, (_, index) => `<input type="text" class="tile letter-field" name="letter" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false"
-            value="${escape(word?.[index] ?? '')}" placeholder="·" aria-label="Letra ${index + 1}" aria-describedby="word-instructions word-error">`).join('')}</div>
-          <p class="form-error" id="word-error" role="alert" hidden></p>
-          <div class="actions"><button class="button button-primary" type="submit">${icon('check')} Guardar palabra</button>
-            ${word ? '<span class="pill">' + icon('lock') + 'Guardada · En espera</span>' : ''}</div>
-        </form>
+        <p class="card-desc">Registra la palabra del ${dayLabel(day)} entre las 06:00 de ese día y las 05:59 del día siguiente, hora de Galicia.</p>
+        ${wordForm('word-form', day, state.words[day])}
+      </section>
+      <section class="panel card" aria-labelledby="past-word-title">
+        <div class="card-title"><h2 id="past-word-title">Palabra de un día anterior</h2></div>
+        ${wordForm('past-word-form', oldDay, readWord(state, oldDay), previous)}
       </section>
       ${connectedMode ? '' : `<section class="panel card" aria-labelledby="clock-title">
         <div class="card-title"><span class="gain">${icon('clock')}</span><h2 id="clock-title">Fecha de prueba</h2></div>
@@ -736,7 +782,7 @@ function adminView() {
     ${adminRoster()}`;
 }
 
-const views = { hoy: todayView, mes: monthView, evolucion: evolutionView, medallas: medalView, admin: adminView };
+const views = { hoy: todayView, mes: monthView, evolucion: evolutionView, medallas: medalView, admin: adminView, ayuda: helpView };
 
 function ensureActiveProfile() {
   const roster = leagueMonth(state, state.clock.day.slice(0, 7)).groups.flat();
@@ -788,6 +834,7 @@ function render({ top = false, focus } = {}) {
     rememberNavigation();
   }
   renderAccount();
+  document.querySelector('.help-link')?.setAttribute('aria-current', current === 'ayuda' ? 'page' : 'false');
   renderNav();
   main.innerHTML = views[current]();
   if (top) {
@@ -840,7 +887,7 @@ document.addEventListener('click', async (event) => {
   const target = event.target.closest('button');
   const menu = document.getElementById('account-menu');
   if (menu?.open && !menu.contains(event.target)) menu.open = false;
-  const link = event.target.closest('.brand, #navigation a');
+  const link = event.target.closest('.brand, .help-link, #navigation a');
   if (link && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
     event.preventDefault();
     if (state) jump(link.hash.slice(1));
@@ -946,7 +993,10 @@ document.addEventListener('click', async (event) => {
 });
 
 main.addEventListener('change', (event) => {
-  if (event.target.id === 'filter-group') {
+  if (event.target.name === 'wordDay' && validDay(event.target.value, true) && event.target.value < state.clock.day) {
+    pastWordDay = event.target.value;
+    render({ focus: '#past-word-form [name="wordDay"]' });
+  } else if (event.target.id === 'filter-group') {
     filterGroup = event.target.value === 'history' ? 'history' : Number(event.target.value);
     render({ focus: '#filter-group' });
   }
@@ -984,6 +1034,10 @@ main.addEventListener('input', (event) => {
   if (event.target.name === 'letter' && event.target.value && !event.isComposing) {
     fillLetters(event.target, event.target.value);
   }
+});
+
+main.addEventListener('compositionend', (event) => {
+  if (event.target.name === 'letter' && event.target.value) fillLetters(event.target, event.target.value);
 });
 
 function closePastePanel(panel) {
@@ -1030,7 +1084,25 @@ main.addEventListener('paste', (event) => {
   }
 });
 
+function showChartPoint(point) {
+  main.querySelector('.chart-marker[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
+  point.setAttribute('aria-pressed', 'true');
+  const label = main.querySelector('.chart-selection');
+  const { pointPlayer, month, value } = point.dataset;
+  label.innerHTML = playerName(pointPlayer) + ' · ' + escape(month) + ' · <strong>' + escape(value) + '</strong>';
+  label.hidden = false;
+}
+
+main.addEventListener('click', (event) => {
+  const point = event.target.closest('.chart-marker');
+  if (point) showChartPoint(point);
+});
+
 main.addEventListener('keydown', (event) => {
+  if (event.target.matches('.chart-marker') && (event.key === 'Enter' || event.key === ' ')) {
+    event.preventDefault();
+    showChartPoint(event.target);
+  }
   if (event.target.name === 'letter' && event.key === 'Backspace' && !event.target.value) {
     const previous = event.target.previousElementSibling;
     previous?.focus();
@@ -1070,16 +1142,17 @@ main.addEventListener('submit', async (event) => {
       }
       render({ focus: '[data-paste-result]' });
       message('Resultado ' + attempt + '/6 guardado.');
-    } else if (current === 'admin' && form.id === 'word-form') {
+    } else if (form.hasAttribute('data-word-form') && (current === 'admin' || (current === 'hoy' && form.id === 'today-word-form'))) {
+      const day = form.elements.wordDay?.value ?? form.dataset.day;
       const raw = [...form.querySelectorAll('input[name="letter"]')].map((field) => field.value).join('');
       if (connectedMode) {
-        replaceSnapshot(await queryLeague(supabase, 'save_word', { p_day: form.dataset.day, p_word: raw }));
+        replaceSnapshot(await queryLeague(supabase, 'save_word', { p_day: day, p_word: raw }));
       } else {
-        saveWord(state, form.dataset.day, raw);
+        saveWord(state, day, raw);
         persist();
       }
       render();
-      message('Palabra guardada. Se publicará mañana.');
+      message(day < state.clock.day ? 'Palabra guardada.' : 'Palabra guardada. Se publicará al comenzar la próxima jornada.');
     } else if (current === 'admin' && form.id === 'clock-form' && !connectedMode) {
       changeClock(form.elements.day.value);
     } else if (current === 'admin' && form.id === 'new-player-form') {
@@ -1248,6 +1321,9 @@ async function refreshSnapshot() {
 if (connectedMode) {
   startConnection();
   document.addEventListener('visibilitychange', refreshSnapshot);
+  setInterval(() => {
+    if (state && galiciaDay() !== state.clock.day) void refreshSnapshot();
+  }, 30_000);
 } else {
   ensureActiveProfile();
   restoreNavigation(history.state, false);

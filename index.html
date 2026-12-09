@@ -12,16 +12,19 @@
   <meta name="description" content="La Palabrita, la liga de La Palabra del Día. Registra tu partida y sigue la clasificación de tu grupo.">
   <title>La Palabrita</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css?v=20261209-6">
+  <link rel="stylesheet" href="./styles.css?v=20261210-1">
 </head>
 <body>
   <a href="#main" class="skip-link">Saltar al contenido</a>
   <header class="site-header">
     <div class="header-inner">
-      <a href="#hoy" class="brand">
-        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-        <span>La <span class="brand-tail">Palabrita</span></span>
-      </a>
+      <div class="brand-tools">
+        <a href="#hoy" class="brand">
+          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <span>La <span class="brand-tail">Palabrita</span></span>
+        </a>
+        <a class="help-link" href="#ayuda" aria-label="Ayuda" title="Ayuda">ⓘ</a>
+      </div>
       <div class="account" id="account"></div>
     </div>
   </header>
@@ -29,6 +32,6 @@
   <nav class="dock" id="navigation" aria-label="Secciones de la liga"></nav>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
   <noscript>Activa JavaScript para usar la liga.</noscript>
-  <script type="module" src="./app.mjs?v=20261209-6"></script>
+  <script type="module" src="./app.mjs?v=20261210-1"></script>
 </body>
 </html>

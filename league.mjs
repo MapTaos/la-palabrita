@@ -25,7 +25,12 @@ const dayNames = new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numer
 const gameAnchor = Date.parse('2026-11-20');
 const DAY_MS = 86400000;
 const madridDate = new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Europe/Madrid' });
-export const galiciaDay = (instant = new Date()) => madridDate.format(instant);
+const madridHour = new Intl.DateTimeFormat('es-ES', { hour: '2-digit', hourCycle: 'h23', timeZone: 'Europe/Madrid' });
+
+export function galiciaDay(instant = new Date()) {
+  const localDay = madridDate.format(instant);
+  return Number(madridHour.format(instant)) < 6 ? dateShift(localDay, -1) : localDay;
+}
 
 export function playerById(state, id) {
   return state.players ? state.players[id] : state.registrations?.[id] ?? SAMPLE_PLAYERS[id];
@@ -84,7 +89,7 @@ export function validDay(day, official = false) {
 }
 
 export function openRound(day, clock) {
-  return day === clock.day && clock.time >= '06:00' && clock.time <= '23:59';
+  return day === clock.day;
 }
 
 export function parseResult(text, day) {
@@ -151,7 +156,7 @@ export function saveResult(state, groups, day, raw) {
   if (!groups.some((group) => group.includes(state.player))) {
     throw new Error('Selecciona un jugador inscrito en la jornada.');
   }
-  if (!openRound(day, state.clock)) throw new Error('Solo se admite la partida del día, de 06:00 a 23:59, hora de Galicia.');
+  if (!openRound(day, state.clock)) throw new Error('Solo se admite la partida del día, de 06:00 a 05:59 del día siguiente, hora de Galicia.');
   if (readResult(state, state.player, day)) throw new Error('Ya hay un resultado registrado para esta partida.');
   const attempt = parseResult(raw, day);
   (state.results[day] ??= {})[state.player] = attempt;
@@ -171,9 +176,11 @@ export function readWord(state, day, today = galiciaDay()) {
   return state.words[day] ?? (state.players ? null : sampleWords[day] ?? null);
 }
 
-export function saveWord(state, day, raw, today = galiciaDay()) {
-  if (day !== today) throw new Error('Solo puedes registrar la palabra de hoy, según la fecha de Galicia.');
-  if (!/^[A-ZÑ]{5}$/u.test(raw)) throw new Error('Escribe cinco letras mayúsculas, sin acentos ni espacios.');
+export function saveWord(state, day, raw) {
+  const today = state.clock.day;
+  if (!validDay(day, true) || day > today) throw new Error('Selecciona la fecha de la jornada activa o de una jornada anterior.');
+  if (!/^[A-ZÑ]{5}$/u.test(raw)) throw new Error('Escribe cinco letras, sin acentos ni espacios.');
+  if (day < today && (state.words[day] || sampleWords[day])) throw new Error('Esa fecha ya tiene una palabra guardada.');
   state.words[day] = raw;
 }
 
