@@ -1,11 +1,11 @@
 import {
   DEFAULT_PLAYER, DEMO_DAY, DEMO_TIME, FIRST_MONTH, GROUP_SIZES, LAST_DAY, MEDALS,
-  addPlayer, canSeeRound, changeDeparture, closeMonth, dateShift, dayLabel, departingPlayers,
-  firstMonth, freshState, galiciaDay, gameNumber, invalidateHistory, leagueMonth, monthEnd, monthLabel,
-  monthShift, openRound, parseResult, playerById, readResult, readWord, rosterPlayers, sampleResult,
+  addPlayer, archivePlayer, canSeeRound, changeDeparture, closeMonth, dateShift, dayLabel, departingPlayers,
+  firstMonth, firstMonthlyRecord, freshState, galiciaDay, gameNumber, invalidateHistory, leagueMonth, monthEnd, monthLabel,
+  monthShift, monthlyRecord, openRound, parseResult, playerById, readResult, readWord, rosterPlayers, sampleResult,
   saveResult, saveWord, validDay
-} from './league.mjs';
-import { connectedMode, connectSupabase, queryLeague } from './supabase.mjs';
+} from './league.mjs?v=20261209';
+import { connectedMode, connectSupabase, queryHistory, queryLeague } from './supabase.mjs?v=20261209';
 
 const icons = {
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
@@ -27,7 +27,8 @@ const icons = {
 
 const icon = (name) => '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icons[name] + '</svg>';
 const escape = (value) => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
-const nameOf = (id) => playerById(state, id).name;
+const displayedPlayer = (id) => playerById(state, id) ?? archivePlayer(state, id);
+const nameOf = (id) => displayedPlayer(id).name;
 const formatAverage = new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const formatInteger = new Intl.NumberFormat('es-ES');
 const averageLabel = (average) => average === null ? '—' : formatAverage.format(average);
@@ -102,7 +103,7 @@ function issue(form, error) {
 
 function avatar(id) {
   const initials = nameOf(id).split(' ').map((part) => part[0]).join('').slice(0, 2);
-  const tone = playerById(state, id).index % 4;
+  const tone = displayedPlayer(id).index % 4;
   return '<span class="avatar" data-tone="' + tone + '" aria-hidden="true">' + escape(initials) + '</span>';
 }
 
@@ -271,7 +272,7 @@ function tableRows(rows, group, day, previous, zones) {
         '<span class="muted" aria-label="' + (comparable ? 'Sin cambios' : 'Sin comparación de puestos') + '">–</span>';
       specificCells = '<td>' + resultText + '</td><td class="points">' + averageLabel(row.average) + '</td><td>' + changeText + '</td>';
     } else {
-      specificCells = '<td>' + row.played + '</td><td>' + row.absences + '</td><td class="points">' + averageLabel(row.average) + '</td>' +
+      specificCells = '<td>' + (row.played ?? '—') + '</td><td>' + (row.absences ?? '—') + '</td><td class="points">' + averageLabel(row.average) + '</td>' +
         '<td class="zone-cell">' + zoneBadge(marker?.zone, marker?.medal) + '</td>';
     }
     return `<tr class="${mine ? 'is-self' : ''}"><td class="pos">${row.overallPosition ?? '—'}</td><td>${playerLink(player)}</td>${specificCells}</tr>`;
@@ -280,7 +281,7 @@ function tableRows(rows, group, day, previous, zones) {
 
 function groupTable(rows, group, day, previous, zones, title) {
   const fields = day ? '<th scope="col">Partida</th><th scope="col">Media del mes</th><th scope="col" aria-label="Variación frente a ayer">Var.</th>' :
-    '<th scope="col">Jugadas</th><th scope="col">Faltas</th><th scope="col">Media</th><th scope="col">Zona</th>';
+    '<th scope="col">Jugadas</th><th scope="col">Faltas</th><th scope="col">Media</th><th scope="col">' + (group ? 'Zona' : 'Medalla') + '</th>';
   return `<table class="${day ? 'daily-table' : 'monthly-table'}" aria-label="${title}">
     ${day ? '' : '<colgroup><col class="col-place"><col><col class="col-count"><col class="col-count"><col class="col-avg"><col class="col-zone"></colgroup>'}
     <thead><tr><th scope="col" aria-label="Posición">#</th><th scope="col">Jugador</th>${fields}</tr></thead>
@@ -382,27 +383,28 @@ function movementList(data) {
 }
 
 function categoryValues(row) {
-  return [...resultColumns.map((category) => row.categories[category]), row.played, row.absences];
+  return row.categories ? [...resultColumns.map((category) => row.categories[category]), row.played, row.absences] : null;
 }
 
 function categoryTable(data, end) {
   const totals = new Map();
-  for (let month = firstMonth(state); month <= end; month = monthShift(month, 1)) {
-    for (const row of leagueMonth(state, month).ranked.flat()) {
+  for (let month = firstMonthlyRecord(state); month <= end; month = monthShift(month, 1)) {
+    for (const row of monthlyRecord(state, month).ranked.flat()) {
       const values = categoryValues(row);
+      if (!values) continue;
       const history = totals.get(row.id);
       totals.set(row.id, history ? history.map((value, index) => value + values[index]) : values);
     }
   }
   const rows = data.ranked.flat();
-  const maximums = (values) => [0, 1, 2].map((index) => Math.max(0, ...values.map((counts) => counts[index])));
+  const maximums = (values) => [0, 1, 2].map((index) => Math.max(0, ...values.filter(Boolean).map((counts) => counts[index])));
   const historicalBest = maximums(rows.map((row) => totals.get(row.id)));
   const monthlyBest = maximums(rows.map(categoryValues));
   const headings = [...resultColumns, 'Jug.', 'Faltas'];
   const monthName = capitalize(monthLabel(end));
   const heads = (periodStart = false) => headings.map((label, index) =>
     `<th scope="col"${index === 8 ? ' class="category-absence"' : periodStart && index === 0 ? ' class="period-start"' : ''}${index === 7 ? ' aria-label="Jugadas"' : ''}>${label}</th>`).join('');
-  const cells = (values, best, periodStart = false) => values.map((value, index) => {
+  const cells = (values, best, periodStart = false) => (values ?? Array(9).fill(null)).map((value, index) => {
     const highlight = value > 0 && value === best[index];
     const content = highlight ? '<mark class="category-best" title="Mejor valor">' + value + '</mark>' : value || '—';
     const css = index === 8 ? 'category-absence' : periodStart && index === 0 ? 'period-start' : '';
@@ -418,7 +420,7 @@ function categoryTable(data, end) {
         <thead><tr><th class="category-player category-name-cell" scope="col" rowspan="2">Jugador</th><th scope="colgroup" colspan="9">Histórico total</th>
           <th scope="colgroup" colspan="9" class="period-start">${monthName}</th></tr><tr>${heads()}${heads(true)}</tr></thead>
         ${data.ranked.map((players, group) => `<tbody data-group="${group + 1}">
-          <tr class="category-group"><th scope="rowgroup" class="category-player" colspan="19">${tag(group + 1)}</th></tr>
+          ${data.archived ? '' : `<tr class="category-group"><th scope="rowgroup" class="category-player" colspan="19">${tag(group + 1)}</th></tr>`}
           ${players.map((row) => `<tr${row.id === state.player ? ' class="is-self"' : ''}><th class="category-player category-name-cell" scope="row">${playerLink(row.id)}</th>
             ${cells(totals.get(row.id), historicalBest)}${cells(categoryValues(row), monthlyBest, true)}</tr>`).join('')}
         </tbody>`).join('')}
@@ -431,22 +433,26 @@ function monthView() {
   const month = selectedMonth;
   const currentMonth = state.clock.day.slice(0, 7);
   const closed = month < currentMonth;
-  const data = leagueMonth(state, month);
+  const data = monthlyRecord(state, month);
   const rows = data.ranked.flat();
+  const publishedRows = rows.filter((row) => row.position != null);
+  const archiveMedals = new Map(data.medals.map(({ id, medalIndex }) => [id, { zone: 'medal', medal: medalIndex }]));
   const closedDays = closed ? Number(monthEnd(month).slice(-2)) : Number(state.clock.day.slice(-2)) - 1;
   return `<header class="page-head head-split">
     <div><div class="context-line">${icon('grid')} <span>Clasificación mensual</span></div>
-      <h1>${capitalize(monthLabel(month))}</h1><p>${closed ? 'Clasificación definitiva tras los desempates del cierre.' : 'Posiciones provisionales en los cuatro grupos de la liga.'}</p></div>
-    <div class="head-aside">${calendarControls('month', month === firstMonth(state), !closed)}</div></header>
+      <h1>${capitalize(monthLabel(month))}</h1><p>${data.archived ? 'Resultados y puestos generales del histórico.' : closed ? 'Clasificación definitiva tras los desempates del cierre.' : 'Posiciones provisionales en los cuatro grupos de la liga.'}</p></div>
+    <div class="head-aside">${calendarControls('month', month === firstMonthlyRecord(state), !closed)}</div></header>
     <div class="month-stats">
       <div class="panel stat"><strong>${rows.length}</strong><span>Jugadores inscritos</span></div>
       <div class="panel stat"><strong>${closedDays}</strong><span>Días cerrados</span></div>
       <div class="panel stat"><strong>${formatInteger.format(rows.reduce((sum, row) => sum + row.played, 0))}</strong><span>Partidas registradas</span></div>
     </div>
     ${closed ? '' : '<p class="standings-status">Puestos provisionales</p>'}
-    ${standings(data, null, null, monthlyZones(data, month))}
+    ${data.archived
+      ? `<div class="panel table-scroll">${groupTable(publishedRows, 0, null, null, archiveMedals, 'Clasificación histórica')}</div>`
+      : standings(data, null, null, monthlyZones(data, month))}
     ${categoryTable(data, month)}
-    ${closed ? movementList(data) : ''}
+    ${closed && !data.archived ? movementList(data) : ''}
     <details class="section panel info"><summary>Cómo se calcula la clasificación</summary>
       <p>La media es la suma de los intentos dividida entre las partidas jugadas más las faltas. Cada acierto cuenta por sus intentos, de 1 a 6. Un X/6 y una falta valen 7. El X/6 cuenta como partida jugada y la falta se cuenta al cerrar el día, desde el día 1 del mes.</p>
       <div class="calculation-example">
@@ -461,14 +467,14 @@ function monthView() {
 
 function medalView() {
   const lastClosed = monthShift(state.clock.day.slice(0, 7), -1);
-  const available = lastClosed >= firstMonth(state);
-  const data = available ? leagueMonth(state, medalMonth) : null;
+  const available = lastClosed >= firstMonthlyRecord(state);
+  const data = available ? monthlyRecord(state, medalMonth) : null;
   const totals = new Map();
   if (available) {
-    for (let month = firstMonth(state); month <= lastClosed; month = monthShift(month, 1)) {
-      leagueMonth(state, month).medals.forEach(({ id }, index) => {
+    for (let month = firstMonthlyRecord(state); month <= lastClosed; month = monthShift(month, 1)) {
+      monthlyRecord(state, month).medals.forEach(({ id, medalIndex }, index) => {
         if (!totals.has(id)) totals.set(id, [0, 0, 0]);
-        totals.get(id)[index]++;
+        totals.get(id)[medalIndex ?? index]++;
       });
     }
   }
@@ -477,7 +483,8 @@ function medalView() {
   return `<header class="page-head head-split">
     <div><div class="context-line">${icon('award')} ${available ? capitalize(monthLabel(medalMonth)) : 'Podios de la liga'}</div>
     <h1>Medallas</h1><p>Oro, plata y bronce para los tres primeros del Grupo 1 al cierre de cada mes.</p></div>
-    ${available ? '<div class="head-aside">' + calendarControls('medal', medalMonth === firstMonth(state), medalMonth === lastClosed) + '</div>' : ''}</header>
+    ${available ? '<div class="head-aside">' + calendarControls('medal', medalMonth === firstMonthlyRecord(state), medalMonth === lastClosed) + '</div>' : ''}</header>
+    ${data?.archived && data.medals.length < 3 ? '<p class="notice">El archivo no recoge todos los puestos del podio de este mes.</p>' : ''}
     ${data ? `<div class="medal-grid">${data.medals.map((row) => `<article class="panel medal-card">${icon('award')}
       <span class="medal-rank">${row.medal}</span><h3>${playerLink(row.id)}</h3>
       <p class="muted">Media · ${averageLabel(row.average)}</p></article>`).join('')}</div>` : '<p class="panel empty">Todavía no hay meses cerrados.</p>'}
@@ -498,7 +505,7 @@ function shortMonthLabel(month) {
   return short + ' ' + month.slice(2, 4);
 }
 
-function chartView(months, series, now, groupSizes) {
+function chartView(months, series, now, groupSizes, overallMax) {
   if (!series.length) return '<p class="empty">Selecciona al menos un jugador para ver su evolución.</p>';
   const width = Math.max(650, months.length * 54 + 78);
   const height = 455;
@@ -508,20 +515,26 @@ function chartView(months, series, now, groupSizes) {
   const bottom = 37;
   const laneHeight = (height - top - bottom) / groupSizes.length;
   const x = (index) => months.length === 1 ? (left + width - right) / 2 : left + 10 + index * (width - left - right - 20) / (months.length - 1);
-  const y = ({ group, position }) => top + (group - 1) * laneHeight + 17 +
-    (position - 1) * (laneHeight - 34) / (groupSizes[group - 1] - 1);
+  const y = ({ group, position, overallPosition }) => overallMax
+    ? top + 8 + (overallPosition - 1) * (height - top - bottom - 16) / (overallMax - 1)
+    : top + (group - 1) * laneHeight + 17 + (position - 1) * (laneHeight - 34) / (groupSizes[group - 1] - 1);
+  const ticks = overallMax ? [1, ...Array.from({ length: Math.floor(overallMax / 10) }, (_, index) => 10 * (index + 1))] : [];
   const currentIndex = months.indexOf(now);
   const traces = series.map(({ id, points }) => {
     const color = playerColor(id);
     const segments = points.map((point, index) =>
       point && points[index - 1] ? `<line x1="${x(index - 1)}" y1="${y(points[index - 1])}" x2="${x(index)}" y2="${y(point)}" style="stroke:${color}" stroke-width="2.3" ${index === currentIndex ? 'stroke-dasharray="5 4"' : ''}/>` : '').join('');
     const markers = points.map((point, index) => point ?
-      `<circle class="chart-point" data-group="${point.group}" cx="${x(index)}" cy="${y(point)}" r="4.3" style="stroke:${color}" stroke-width="1.4"><title>${escape(nameOf(id))} · ${monthLabel(months[index])} · G${point.group} · ${point.overallPosition}º general</title></circle>` : '').join('');
+      `<circle class="chart-point" data-group="${point.group}" cx="${x(index)}" cy="${y(point)}" r="4.3" style="stroke:${color}" stroke-width="1.4"><title>${escape(nameOf(id))} · ${monthLabel(months[index])}${point.group ? ' · G' + point.group : ''} · ${point.overallPosition}º general</title></circle>` : '').join('');
     return segments + markers;
   }).join('');
   return `<div class="chart-shell" tabindex="0" aria-label="Desplazar gráfica de grupos">
-    <svg class="chart" style="min-width:${width}px" viewBox="0 0 ${width} ${height}" role="img" aria-label="Evolución de G1 a G4. El eje indica el puesto dentro de cada grupo. Cada punto muestra el puesto general.">
-      ${groupSizes.map((size, index) => {
+    <svg class="chart" style="min-width:${width}px" viewBox="0 0 ${width} ${height}" role="img" aria-label="${overallMax ? 'Evolución del puesto general por mes.' : 'Evolución de G1 a G4. El eje indica el puesto dentro de cada grupo.'}">
+      ${overallMax ? ticks.map((rank) => {
+        const line = y({ overallPosition: rank });
+        return `<line class="archive-gridline" x1="${left}" y1="${line}" x2="${width - right}" y2="${line}"/>
+          <text x="${left - 8}" y="${line + 4}" text-anchor="end">${rank}º</text>`;
+      }).join('') : groupSizes.map((size, index) => {
         const group = index + 1;
         const laneTop = top + index * laneHeight;
         return `<g data-group="${group}">
@@ -553,7 +566,7 @@ function evolutionTable(months, snapshots, now, currentOrder) {
           ${snapshots.map((snapshot) => {
             const point = snapshot.get(id);
             return point?.position == null ? '<td class="muted">—</td>' :
-              `<td><span class="rank-chip" data-group="${point.group}" title="Grupo ${point.group} · puesto general ${point.overallPosition}"><strong>${point.overallPosition}º</strong></span></td>`;
+              `<td><span class="rank-chip" data-group="${point.group}" title="${point.group ? 'Grupo ' + point.group + ' · ' : ''}Puesto general ${point.overallPosition}"><strong>${point.overallPosition}º</strong></span></td>`;
           }).join('')}</tr>`).join('')}</tbody>
       </table>
     </div>
@@ -561,23 +574,37 @@ function evolutionTable(months, snapshots, now, currentOrder) {
   </section>`;
 }
 
+function archiveSelection(monthly) {
+  return [...new Set(monthly.filter(({ archived }) => archived).flatMap(({ ranked }) =>
+    ranked[0].filter((row) => row.position != null).map((row) => row.id)))];
+}
+
+function evolutionMonths(end) {
+  const first = firstMonthlyRecord(state);
+  const start = evolutionRange === 'all' ? first : monthShift(end, 1 - Number(evolutionRange));
+  const months = [];
+  for (let month = start < first ? first : start; month <= end; month = monthShift(month, 1)) months.push(month);
+  return months;
+}
+
 function evolutionView() {
   const now = state.clock.day.slice(0, 7);
   const currentMonth = leagueMonth(state, now);
   const groups = currentMonth.groups;
   const selectedGroup = filterGroup ?? (groupNumber(groups, state.player) || 1);
-  const first = firstMonth(state);
-  const start = evolutionRange === 'all' ? first : monthShift(evolutionEnd, 1 - Number(evolutionRange));
-  const months = [];
-  for (let month = start < first ? first : start; month <= evolutionEnd; month = monthShift(month, 1)) months.push(month);
-  const monthly = months.map((month) => leagueMonth(state, month).ranked);
-  const snapshots = monthly.map((ranked) => new Map(ranked.flatMap((rows, index) =>
-    rows.map((row) => [row.id, { group: index + 1, position: row.position, overallPosition: row.overallPosition }]))));
+  const first = firstMonthlyRecord(state);
+  const months = evolutionMonths(evolutionEnd);
+  const monthly = months.map((month) => monthlyRecord(state, month));
+  const snapshots = monthly.map(({ ranked, archived }) => new Map(ranked.flatMap((rows, index) =>
+    rows.map((row) => [row.id, { group: archived ? null : index + 1, position: row.position, overallPosition: row.overallPosition }]))));
   const series = [...selectedPlayers].map((id) => ({
     id, points: snapshots.map((snapshot) => snapshot.get(id)?.position == null ? null : snapshot.get(id))
   }));
-  const groupSizes = GROUP_SIZES.map((size, index) => Math.max(size, ...monthly.map((ranked) => ranked[index].length)));
-  const group = groups[selectedGroup - 1];
+  const groupSizes = GROUP_SIZES.map((size, index) => Math.max(size, ...monthly.map(({ ranked }) => ranked[index]?.length ?? 0)));
+  const overallMax = monthly.some(({ archived }) => archived)
+    ? Math.max(10, ...snapshots.flatMap((snapshot) => [...snapshot.values()].map(({ overallPosition }) => overallPosition ?? 0)))
+    : null;
+  const group = selectedGroup === 'history' ? archiveSelection(monthly) : groups[selectedGroup - 1];
   const allSelected = group.length > 0 && group.every((id) => selectedPlayers.has(id));
   const filterIds = [...new Set([...group, ...selectedPlayers])];
   return `<header class="page-head head-split">
@@ -588,12 +615,13 @@ function evolutionView() {
       <div class="chart-options"><h2 id="evolution-players">Puestos por mes</h2>
       <div class="range" aria-label="Periodo de la gráfica y la tabla">${[['6', '6 meses'], ['12', '1 año'], ['all', 'Todo']].map(([value, label]) =>
         `<button class="button" type="button" aria-pressed="${evolutionRange === value}" data-range="${value}">${label}</button>`).join('')}</div></div>
-      ${chartView(months, series, now, groupSizes)}
+      ${chartView(months, series, now, groupSizes, overallMax)}
       <div class="chart-player-options">
         <div class="chart-options"><h3>Jugadores de la gráfica</h3>
         <div class="actions">
-          <label><span class="field-label">Grupo actual</span><select class="field-input" id="filter-group">
-          ${groups.map((_, index) => `<option value="${index + 1}" ${selectedGroup === index + 1 ? 'selected' : ''}>Grupo ${index + 1}</option>`).join('')}</select></label>
+          <label><span class="field-label">Mostrar jugadores</span><select class="field-input" id="filter-group">
+          ${groups.map((_, index) => `<option value="${index + 1}" ${selectedGroup === index + 1 ? 'selected' : ''}>Grupo ${index + 1}</option>`).join('')}
+          ${state.archive ? `<option value="history" ${selectedGroup === 'history' ? 'selected' : ''}>Histórico</option>` : ''}</select></label>
           <button class="button" type="button" data-select-group="${selectedGroup}" ${group.length ? '' : 'disabled'}>${allSelected ? 'Quitar este grupo' : 'Seleccionar grupo'}</button>
           <button class="button button-text" type="button" data-clear-players>Limpiar selección</button>
         </div></div>
@@ -705,16 +733,16 @@ function restoreNavigation(entry, top = true) {
     const today = state.clock.day;
     const month = today.slice(0, 7);
     const lastClosed = monthShift(month, -1);
-    const first = firstMonth(state);
+    const first = firstMonthlyRecord(state);
     const boundedMonth = (value, latest) =>
       validDay(value + '-01', connectedMode) && value >= first && value <= latest ? value : latest;
-    selectedDay = validDay(saved.selectedDay, connectedMode) && saved.selectedDay >= first + '-01' && saved.selectedDay <= today ? saved.selectedDay : today;
+    selectedDay = validDay(saved.selectedDay, connectedMode) && saved.selectedDay >= firstMonth(state) + '-01' && saved.selectedDay <= today ? saved.selectedDay : today;
     selectedMonth = boundedMonth(saved.selectedMonth, month);
     medalMonth = boundedMonth(saved.medalMonth, lastClosed);
     evolutionEnd = boundedMonth(saved.evolutionEnd, month);
     evolutionRange = ['6', '12', 'all'].includes(saved.evolutionRange) ? saved.evolutionRange : '6';
-    selectedPlayers = new Set((saved.selectedPlayers ?? [state.player]).filter((id) => playerById(state, id)));
-    filterGroup = [1, 2, 3, 4].includes(saved.filterGroup) ? saved.filterGroup : null;
+    selectedPlayers = new Set((saved.selectedPlayers ?? [state.player]).filter((id) => displayedPlayer(id)));
+    filterGroup = [1, 2, 3, 4, 'history'].includes(saved.filterGroup) ? saved.filterGroup : null;
   }
   render({ top });
 }
@@ -821,8 +849,9 @@ document.addEventListener('click', async (event) => {
   } else if (evolve) {
     selectedPlayers = new Set([evolve]);
     const groups = leagueMonth(state, state.clock.day.slice(0, 7)).groups;
-    filterGroup = groupNumber(groups, evolve) || 1;
-    evolutionEnd = state.clock.day.slice(0, 7);
+    const currentGroup = groupNumber(groups, evolve);
+    filterGroup = currentGroup || (state.archive ? 'history' : 1);
+    evolutionEnd = current === 'mes' ? selectedMonth : current === 'medallas' ? medalMonth : state.clock.day.slice(0, 7);
     jump('evolucion', true);
   } else if (range) {
     evolutionRange = range;
@@ -833,7 +862,9 @@ document.addEventListener('click', async (event) => {
     render({ focus: '[data-player-filter="' + playerFilter + '"]' });
   } else if (selectGroup) {
     const groups = leagueMonth(state, state.clock.day.slice(0, 7)).groups;
-    const ids = groups[Number(selectGroup) - 1];
+    const ids = selectGroup === 'history'
+      ? archiveSelection(evolutionMonths(evolutionEnd).map((month) => monthlyRecord(state, month)))
+      : groups[Number(selectGroup) - 1];
     if (ids.every((id) => selectedPlayers.has(id))) ids.forEach((id) => selectedPlayers.delete(id));
     else ids.forEach((id) => selectedPlayers.add(id));
     render({ focus: '[data-select-group="' + selectGroup + '"]' });
@@ -877,7 +908,7 @@ document.addEventListener('click', async (event) => {
 
 main.addEventListener('change', (event) => {
   if (event.target.id === 'filter-group') {
-    filterGroup = Number(event.target.value);
+    filterGroup = event.target.value === 'history' ? 'history' : Number(event.target.value);
     render({ focus: '#filter-group' });
   }
 });
@@ -1053,10 +1084,10 @@ function renderAccess(error = '', loading = false) {
   main.innerHTML = `<section class="panel card auth-card" aria-labelledby="auth-title"><h1 id="auth-title">La Palabrita</h1>${content}</section>`;
 }
 
-function replaceSnapshot(snapshot) {
+function replaceSnapshot(snapshot, archive = state?.archive ?? null) {
   const changedDay = !state || state.clock.day !== snapshot.clock.day;
   const changedPlayer = !state || state.player !== snapshot.player;
-  state = snapshot;
+  state = { ...snapshot, archive };
   if (changedPlayer || changedDay) {
     selectedDay = state.clock.day;
     selectedMonth = selectedDay.slice(0, 7);
@@ -1095,7 +1126,10 @@ async function startConnection() {
     session = data.session;
     if (!session || passwordSetup) renderAccess();
     else {
-      replaceSnapshot(await queryLeague(supabase));
+      const accountId = session.user.id;
+      const [snapshot, archive] = await Promise.all([queryLeague(supabase), queryHistory(supabase)]);
+      if (session?.user.id !== accountId) return;
+      replaceSnapshot(snapshot, archive);
       restoreNavigation(history.state, false);
     }
   } catch (error) {
