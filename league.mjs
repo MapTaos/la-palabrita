@@ -304,6 +304,39 @@ export function firstMonth(state) {
   }, state.clock.day.slice(0, 7));
 }
 
+export function firstMonthlyRecord(state) {
+  const historicalMonths = Object.keys(state.archive?.months ?? {}).sort();
+  return historicalMonths[0] ?? firstMonth(state);
+}
+
+export function archivePlayer(state, id) {
+  const player = state.archive?.players[id];
+  return player ? { ...player, index: Number(id.slice(5)) } : undefined;
+}
+
+export function monthlyRecord(state, month) {
+  const archived = state.archive?.months[month];
+  if (!archived) {
+    return leagueMonth(state, month) ?? {
+      groups: GROUP_SIZES.map(() => []), ranked: GROUP_SIZES.map(() => []), medals: [],
+      movements: [], departures: [], boundaryTies: []
+    };
+  }
+  const liveNames = new Map(rosterPlayers(state).map(({ id, name }) => [name.toLocaleLowerCase('es'), id]));
+  const rows = archived.map((row) => {
+    const player = archivePlayer(state, row.id);
+    const liveId = player.liveId ?? liveNames.get(player.name.toLocaleLowerCase('es'));
+    const categories = row.categories && Object.fromEntries(
+      ['1', '2', '3', '4', '5', '6', 'X'].map((key, index) => [key, row.categories[index]])
+    );
+    return { ...row, id: liveId ?? row.id, categories, overallPosition: row.position };
+  });
+  const medals = rows.filter((row) => row.position != null && row.position <= 3).map((row) => ({
+    ...row, medal: MEDALS[row.position - 1], medalIndex: row.position - 1
+  }));
+  return { archived: true, ranked: [rows], medals };
+}
+
 function prepareHistory(state) {
   if (historyCache.has(state)) return historyCache.get(state);
   const results = new Map();
