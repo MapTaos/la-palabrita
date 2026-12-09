@@ -216,10 +216,6 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .result-hidden .icon { width: 13px; height: 13px; color: #9da896; }
 .movement { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .movement .icon { width: 13px; height: 13px; }
-.month-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 15px; }
-.stat { padding: 15px 19px; display: grid; gap: 4px; }
-.stat strong { font-size: 1.45rem; line-height: 1.2; letter-spacing: -.04em; }
-.stat span { color: var(--muted); font-size: .84rem; }
 .info { padding: 13px 16px; color: var(--muted); font-size: .88rem; }
 .info summary { cursor: pointer; color: var(--text); font-weight: 650; }
 .info p { margin-top: 8px; }
@@ -304,13 +300,6 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .zone-badge[data-zone="up"] { background: var(--g1-fill); color: var(--g1-ink); }
 .zone-badge[data-zone="down"] { background: var(--g4-fill); color: var(--g4-ink); }
 .zone-badge[data-zone="medal"] { background: var(--g3-fill); }
-.standings-status { font-size: .82rem; color: var(--muted); margin: 0 0 10px; }
-.monthly-subgroups { display: grid; gap: 7px; padding: 0 9px 9px; }
-.monthly-subgroup { --zone-accent: var(--muted); --zone-surface: var(--surface-raised); border: 1px solid var(--line); border-inline-start: 3px solid var(--zone-accent); border-radius: 9px; overflow: hidden; }
-.monthly-subgroup[data-zone="up"] { --zone-accent: var(--g1-ink); --zone-surface: var(--g1-fill); }
-.monthly-subgroup[data-zone="medal"] { --zone-accent: var(--g3-ink); --zone-surface: var(--g3-fill); }
-.monthly-subgroup[data-zone="down"] { --zone-accent: var(--g4-ink); --zone-surface: var(--g4-fill); }
-.monthly-subgroup h4 { font-size: .84rem; font-weight: 730; margin: 0; padding: 4px 9px; color: var(--zone-accent); background: var(--zone-surface); }
 .monthly-table { table-layout: fixed; }
 .monthly-table .col-place { width: 43px; }
 .monthly-table .col-count { width: 65px; }
@@ -436,9 +425,6 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
   .player-link { gap: 4px; }
   .player-link .avatar { display: none; }
   .you { font-size: .66rem; }
-  .month-stats { gap: 6px; }
-  .stat { padding: 10px; }
-  .stat span { font-size: .76rem; }
   .medal-grid { grid-template-columns: 1fr; gap: 8px; }
   .medal-card { min-height: 0; padding: 12px 14px; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; }
   .medal-card h3 { grid-column: 2; font-size: 1.1rem; }
@@ -449,7 +435,6 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
 
 @media (max-width: 510px) {
-  .monthly-subgroups { padding-inline: 6px; }
   .monthly-table thead { font-size: .71rem; }
   .monthly-table :is(th, td) { padding-inline: 4px; }
   .monthly-table .col-place { width: 28px; }
@@ -476,3 +461,18 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .chart .chart-point[data-group="null"] { fill: var(--surface); }
 .rank-chip[data-group="null"] { background: var(--surface-raised); color: var(--text); border-color: var(--line); }
 .category-table .player-link { white-space: nowrap; }
+
+.page:has(.month-header) { padding-top: 16px; }
+.month-header { display: grid; justify-items: center; gap: 8px; margin-bottom: 12px; }
+.month-header h1 { font-size: clamp(1.25rem, 3.5vw, 1.65rem); letter-spacing: -.035em; text-align: center; }
+.month-controls { gap: 8px; }
+.month-controls .button { min-height: 34px; padding: 5px 10px; font-size: .81rem; }
+.month-controls .button span { font-size: .72em; }
+.month-group-name { color: var(--group-ink); }
+.monthly-table tr[data-month-zone="up"] { --zone-fill: var(--g1-fill); --zone-line: var(--g1-line); }
+.monthly-table tr[data-month-zone="down"] { --zone-fill: var(--inactive-fill); --zone-line: var(--danger); }
+.monthly-table tr[data-month-zone="medal"] { --zone-fill: var(--g3-fill); --zone-line: var(--g3-line); }
+.monthly-table tr[data-month-zone] { background: var(--zone-fill, transparent); }
+.monthly-table tr[data-month-zone]:hover { background: var(--zone-fill, var(--row-hover)); }
+.monthly-table tr[data-month-zone] td:first-child { border-inline-start: 3px solid var(--zone-line, transparent); }
+.monthly-table tr.is-self[data-month-zone] td:first-child { border-inline-start-color: var(--session-name); }
