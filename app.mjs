@@ -110,12 +110,16 @@ function tag(group) {
   return '<span class="group-tag" data-group="' + group + '">G' + group + '</span>';
 }
 
+function playerName(id, name = nameOf(id)) {
+  return `<span${id === state.player ? ' class="session-highlight"' : ''}>${escape(name)}</span>`;
+}
+
 function renderAccount() {
   if (connectedMode) {
     account.innerHTML = `
       <details id="account-menu">
         <summary aria-label="Cuenta de ${escape(nameOf(state.player))}">
-          ${avatar(state.player)} <span class="profile-name">${escape(nameOf(state.player))}</span> ${icon('down')}
+          ${avatar(state.player)} <span class="profile-name session-highlight">${escape(nameOf(state.player))}</span> ${icon('down')}
         </summary>
         <div class="account-menu">
           <button class="account-item" type="button" data-sign-out>Cerrar sesión</button>
@@ -130,13 +134,13 @@ function renderAccount() {
     <span class="prototype-label">Modo de prueba</span>
     <details id="account-menu">
       <summary aria-label="Cambiar perfil de prueba, actual: ${escape(nameOf(state.player))}">
-        ${avatar(state.player)} <span class="profile-name">${escape(nameOf(state.player))}</span> ${icon('down')}
+        ${avatar(state.player)} <span class="profile-name session-highlight">${escape(nameOf(state.player))}</span> ${icon('down')}
       </summary>
       <div class="account-menu">
         <p>Elige un perfil de prueba para ver la liga y registrar resultados como ese jugador.</p>
         <div class="account-list">
           ${options.map((id) => `<button class="account-item" type="button" data-profile="${id}"
-          aria-current="${id === state.player}">${escape(nameOf(id))}${id === state.player ? icon('check') : ''}</button>`).join('')}
+          aria-current="${id === state.player}">${playerName(id)}${id === state.player ? icon('check') : ''}</button>`).join('')}
         </div>
       </div>
     </details>
@@ -163,10 +167,7 @@ function renderNav() {
 }
 
 function playerLink(id, name = nameOf(id)) {
-  const mine = id === state.player;
-  const standingsView = current === 'mes' || current === 'hoy';
-  const nameClass = mine ? (standingsView ? ' class="session-highlight"' : ' class="session-name"') : '';
-  return `<button class="player-link" type="button" data-evolve="${id}">${avatar(id)}<span${nameClass}>${escape(name)}</span>${mine && !standingsView ? '<span class="you">Tú</span>' : ''}</button>`;
+  return `<button class="player-link" type="button" data-evolve="${id}">${avatar(id)}${playerName(id, name)}</button>`;
 }
 
 function calendarControls(kind, previousDisabled, nextDisabled) {
@@ -191,40 +192,35 @@ function tiles(word) {
     '<span class="tile' + (word ? '' : ' tile-empty') + '" aria-hidden="true">' + char + '</span>').join('')}</div>`;
 }
 
-function pasteCard(day, membership) {
-  if (!membership || !openRound(day, state.clock)) {
-    const reason = membership ? 'Puedes registrar tu partida desde las 06:00, hora de Galicia.'
-      : connectedMode ? 'Tu cuenta no está inscrita para esta jornada.' : 'Elige un perfil de jugador inscrito.';
-    return '<p class="panel today-status muted">' + reason + '</p>';
-  }
+function pasteCard(day, membership, attempt) {
+  const canRegister = !attempt && membership && openRound(day, state.clock);
+  const reason = attempt ? 'Ya has guardado tu resultado de hoy.' :
+    membership ? 'Puedes registrar tu partida desde las 06:00, hora de Galicia.' :
+    connectedMode ? 'Tu cuenta no está inscrita para esta jornada.' : 'Elige un perfil de jugador inscrito.';
   return `<section class="paste-card">
     <button class="button button-primary paste-result-button" type="button" data-paste-result
-      aria-expanded="false" aria-controls="result-form"><span aria-hidden="true">📋</span> Pegar resultado</button>
-    <form class="panel paste-form" id="result-form" data-day="${day}" hidden>
-      <div data-result-editor>
-        <label for="result-input" class="field-label">Pega aquí tu resultado oficial</label>
-        <textarea id="result-input" name="result" placeholder="La palabra del día #${gameNumber(day)} 4/6" maxlength="2000" required aria-describedby="result-error"></textarea>
-        <div class="form-actions">
-          ${connectedMode ? '' : '<button class="button button-text" type="button" data-sample>Usar un ejemplo</button>'}
-          <button class="button button-primary" type="submit">Aceptar</button>
-        </div>
-      </div>
-      <div class="paste-review" data-result-confirmation hidden>
-        <div><span class="field-label">Resultado detectado</span><strong id="detected-result"></strong></div>
-        <button class="button button-primary" type="submit" data-save-result>Guardar resultado</button>
-      </div>
+      aria-expanded="false" aria-controls="${canRegister ? 'result-form' : 'paste-notice'}"><span aria-hidden="true">📋</span> Pegar resultado</button>
+    ${canRegister ? `<form class="panel paste-form" id="result-form" data-day="${day}" hidden>
+      <label for="result-input" class="field-label">Pega aquí tu resultado oficial</label>
+      <textarea id="result-input" name="result" placeholder="La palabra del día #${gameNumber(day)} 4/6" maxlength="2000" required aria-describedby="result-error"></textarea>
       <p class="form-error" id="result-error" role="alert" hidden></p>
-      <button class="button button-text" type="button" data-cancel-result>Cerrar</button>
-    </form>
+      <div class="form-actions">
+        ${connectedMode ? '' : '<button class="button button-text" type="button" data-sample>Usar un ejemplo</button>'}
+        <button class="button button-text" type="button" data-close-paste>Cerrar</button>
+        <button class="button button-primary" type="submit">Aceptar</button>
+      </div>
+    </form>` : `<div class="panel paste-notice" id="paste-notice" hidden>
+      <p role="status">${reason}</p>
+      <button class="button button-icon" type="button" data-close-paste aria-label="Cerrar aviso">×</button>
+    </div>`}
   </section>`;
 }
 
-function personalResult(attempt, position, group, today) {
-  const label = today ? 'Tú:' : 'Tu resultado';
-  const score = attempt ? '<strong class="personal-attempt">' + attempt + '/6</strong>' : '<span class="muted">Sin resultado</span>';
+function personalResult(attempt, position, group) {
+  const score = attempt ? '<strong class="personal-attempt">' + attempt + '/6</strong>' : '<span class="muted">Sin resultado registrado</span>';
   const placement = position == null ? '' : personalPlacement(position, group);
-  return `<section class="panel personal-result" aria-label="${attempt ? 'Resultado registrado' : label}">
-    <h2>${label}</h2>${score}${placement}</section>`;
+  return `<section class="panel personal-result" aria-label="Tu resultado">
+    <h2>Tú:</h2>${score}${placement}</section>`;
 }
 
 function personalPlacement(position, group) {
@@ -234,11 +230,9 @@ function personalPlacement(position, group) {
 
 function wordCard(day) {
   const word = readWord(state, day);
-  return `<aside class="panel card word-card" aria-labelledby="word-title">
-    <div class="card-top"><div class="card-title">${icon('grid')}<h2 id="word-title">Palabra</h2></div></div>
-    <div class="word-focus">${tiles(word)}
-      ${word ? '' : '<p>Palabra sin publicar para esta jornada.</p>'}
-    </div>
+  return `<aside class="panel word-card" aria-labelledby="word-title">
+    <h2 id="word-title">Palabra</h2>
+    ${word ? tiles(word) : '<span class="muted">Sin publicar</span>'}
   </aside>`;
 }
 
@@ -353,6 +347,10 @@ function liveMonthlyGroups(data, month) {
   return { ranked };
 }
 
+function firstDailyDate() {
+  return Object.keys(state.words).reduce((first, day) => day < first ? day : first, firstMonth(state) + '-01');
+}
+
 function todayView() {
   const day = selectedDay;
   const month = day.slice(0, 7);
@@ -361,15 +359,16 @@ function todayView() {
   const previousDay = dateShift(day, -1);
   const previous = month === previousDay.slice(0, 7) ? leagueMonth(state, month, previousDay) : null;
   const see = canSeeRound(state, day);
-  const group = groupNumber(data.groups, state.player);
+  const group = data ? groupNumber(data.groups, state.player) : 0;
   const attempt = readResult(state, state.player, day);
-  const ownPosition = today && attempt && see
-    ? data.ranked[group - 1]?.find(({ id }) => id === state.player)?.overallPosition
+  const ownPosition = attempt && see
+    ? data?.ranked[group - 1]?.find(({ id }) => id === state.player)?.overallPosition
     : null;
-  const personal = today && !attempt ? pasteCard(day, group) : personalResult(attempt, ownPosition, group, today);
-  const zones = see ? monthlyZones(data, month, day) : null;
-  return `<div class="today-entry">${personal}${today ? '' : wordCard(day)}</div>
-    <div class="today-period">${calendarControls('day', day === firstMonth(state) + '-01', today)}</div>
+  const personal = !today || attempt ? personalResult(attempt, ownPosition, group) : '';
+  const hasStandings = data?.groups.some((ids) => ids.length);
+  const zones = see && hasStandings ? monthlyZones(data, month, day) : null;
+  return `<div class="today-entry">${personal}${today ? pasteCard(day, group, attempt) : wordCard(day)}</div>
+    <div class="today-period">${calendarControls('day', day <= firstDailyDate(), today)}</div>
     <section class="today-ranking" aria-labelledby="day-ranking">
       <header class="today-ranking-heading">
         <h1 id="day-ranking">Clasificación</h1>
@@ -377,7 +376,7 @@ function todayView() {
         <time datetime="${day}">${dateDisplay(day)}</time>
       </header>
       ${!see ? '<p class="notice">' + icon('lock') + 'Registra tu resultado para ver los de los demás.</p>' : ''}
-      ${standings(data, day, previous, zones)}
+      ${hasStandings ? standings(data, day, previous, zones) : '<p class="panel empty">No hay clasificación diaria para esta fecha.</p>'}
     </section>`;
 }
 
@@ -389,7 +388,7 @@ function movementList(data) {
   return `<section class="section" aria-labelledby="group-changes">
     <div class="section-head"><div><h2 id="group-changes">Cambios para el próximo mes</h2>
     <p>Se aplicaron al empezar ${monthLabel(monthShift(selectedMonth, 1))}.</p></div></div>
-    ${data.departures.length ? `<p class="notice">${icon('info')} Baja de ${data.departures.map((id) => escape(nameOf(id))).join(', ')} al cierre. Las vacantes generan ascensos adicionales.</p>` : ''}
+    ${data.departures.length ? `<p class="notice">${icon('info')} Baja de ${data.departures.map((id) => playerName(id)).join(', ')} al cierre. Las vacantes generan ascensos adicionales.</p>` : ''}
     ${data.boundaryTies.length ? `<p class="notice">${icon('info')} Empate completo en un límite de adjudicación. El prototipo usa el orden alfabético para asignar esas plazas o medallas.</p>` : ''}
     <div class="movement-grid">${columns.map(({ name, symbol, css, step, origins }) => {
       const routes = origins.map((from) => {
@@ -448,9 +447,12 @@ function categoryTable(data, end) {
         <thead><tr><th class="category-player category-name-cell" scope="col" rowspan="2">Jugador</th><th scope="colgroup" colspan="9">${monthName}</th>
           <th scope="colgroup" colspan="9" class="period-start">Histórico total</th></tr><tr>${heads()}${heads(true)}</tr></thead>
         ${data.ranked.map((players, group) => `<tbody data-group="${group + 1}">
-          ${data.archived ? '' : `<tr class="category-group"><th scope="rowgroup" class="category-player category-name-cell">Grupo ${group + 1}</th><td colspan="18"></td></tr>`}
-          ${players.map((row) => `<tr${row.id === state.player ? ' class="is-self"' : ''}><th class="category-player category-name-cell" scope="row">${playerLink(row.id, monthlyNameOf(row.id))}</th>
-            ${cells(categoryValues(row), monthlyBest)}${cells(totals.get(row.id), historicalBest, true)}</tr>`).join('')}
+          <tr class="category-group"><th scope="rowgroup" class="category-player category-name-cell">Grupo ${group + 1}</th><td colspan="18"></td></tr>
+          ${players.map((row, index) => {
+            const divider = index === 3 || (index > 3 && index === players.length - 3);
+            return `<tr class="${row.id === state.player ? 'is-self' : ''}${divider ? ' category-divider' : ''}"><th class="category-player category-name-cell" scope="row">${playerLink(row.id, monthlyNameOf(row.id))}</th>
+              ${cells(categoryValues(row), monthlyBest)}${cells(totals.get(row.id), historicalBest, true)}</tr>`;
+          }).join('')}
         </tbody>`).join('')}
       </table>
     </div>
@@ -468,7 +470,7 @@ function monthView() {
   const placement = own ? personalPlacement(own.overallPosition, groupIndex + 1) : '';
   return `${periodHeader(capitalize(monthLabel(month)), 'month', month === firstMonthlyRecord(state), !closed, placement)}
     ${standings(groups, null, null, groups.zones)}
-    ${categoryTable(data, month)}
+    ${categoryTable(groups, month)}
     ${closed && !data.archived ? movementList(data) : ''}
     <details class="section panel info"><summary>Cómo se calcula la clasificación</summary>
       <p>La media es la suma de los intentos dividida entre las partidas jugadas más las faltas. Cada acierto cuenta por sus intentos, de 1 a 6. Un X/6 y una falta valen 7. El X/6 cuenta como partida jugada y la falta se cuenta al cerrar el día, desde el día 1 del mes.</p>
@@ -578,7 +580,7 @@ function chartView(months, series, now, groupSizes, overallMax) {
       ${traces}
       ${months.map((month, index) => `<text x="${x(index)}" y="${height - 13}" text-anchor="middle">${shortMonthLabel(month)}</text>`).join('')}
     </svg></div>
-    <div class="legend">${series.map(({ id }) => `<span${id === state.player ? ' class="session-name"' : ''}><i style="--color:${playerColor(id)}"></i>${escape(nameOf(id))}</span>`).join('')}</div>`;
+    <div class="legend">${series.map(({ id }) => `<span><i style="--color:${playerColor(id)}"></i>${playerName(id)}</span>`).join('')}</div>`;
 }
 
 function evolutionTable(months, snapshots, now, currentOrder) {
@@ -656,7 +658,7 @@ function evolutionView() {
           <button class="button button-text" type="button" data-clear-players>Limpiar selección</button>
         </div></div>
         <div class="player-filters">${filterIds.sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'es')).map((id) =>
-          `<button class="button button-small${id === state.player ? ' session-name' : ''}" type="button" data-player-filter="${id}" aria-pressed="${selectedPlayers.has(id)}"><span class="filter-dot" style="--color:${playerColor(id)}"></span>${escape(nameOf(id))}</button>`).join('')}</div>
+          `<button class="button button-small" type="button" data-player-filter="${id}" aria-pressed="${selectedPlayers.has(id)}"><span class="filter-dot" style="--color:${playerColor(id)}"></span>${playerName(id)}</button>`).join('')}</div>
       </div>
     </section>
     ${evolutionTable(months, snapshots, now, currentMonth.ranked.flat().map((row) => row.id))}`;
@@ -766,7 +768,7 @@ function restoreNavigation(entry, top = true) {
     const first = firstMonthlyRecord(state);
     const boundedMonth = (value, latest) =>
       validDay(value + '-01', connectedMode) && value >= first && value <= latest ? value : latest;
-    selectedDay = validDay(saved.selectedDay, connectedMode) && saved.selectedDay >= firstMonth(state) + '-01' && saved.selectedDay <= today ? saved.selectedDay : today;
+    selectedDay = validDay(saved.selectedDay, connectedMode) && saved.selectedDay >= firstDailyDate() && saved.selectedDay <= today ? saved.selectedDay : today;
     selectedMonth = boundedMonth(saved.selectedMonth, month);
     medalMonth = boundedMonth(saved.medalMonth, lastClosed);
     evolutionEnd = boundedMonth(saved.evolutionEnd, month);
@@ -876,8 +878,8 @@ document.addEventListener('click', async (event) => {
     updateThemeButton();
   } else if (target.hasAttribute('data-paste-result')) {
     if (!working) await openPasteForm(target);
-  } else if (target.hasAttribute('data-cancel-result')) {
-    if (!working) closePasteForm(target.form);
+  } else if (target.hasAttribute('data-close-paste')) {
+    if (!working) closePastePanel(target.closest('#result-form, #paste-notice'));
   } else if (target.hasAttribute('data-sample')) {
     const field = document.getElementById('result-input');
     field.value = sampleResult(selectedDay);
@@ -984,43 +986,30 @@ main.addEventListener('input', (event) => {
   }
 });
 
-function confirmPastedResult(form) {
-  const field = form.elements.result;
-  try {
-    const attempt = parseResult(field.value, form.dataset.day);
-    form.querySelector('#detected-result').textContent = attempt + '/6';
-    form.querySelector('[data-result-editor]').hidden = true;
-    form.querySelector('[data-result-confirmation]').hidden = false;
-    form.querySelector('.form-error').hidden = true;
-    form.dataset.stage = 'confirm';
-    form.querySelector('[data-save-result]').focus();
-  } catch (error) {
-    issue(form, error);
-    field.focus();
-  }
-}
-
-function closePasteForm(form) {
+function closePastePanel(panel) {
   const trigger = main.querySelector('[data-paste-result]');
-  form.reset();
-  delete form.dataset.stage;
-  form.querySelector('[data-result-editor]').hidden = false;
-  form.querySelector('[data-result-confirmation]').hidden = true;
-  form.querySelector('.form-error').hidden = true;
-  form.hidden = true;
+  if (panel.id === 'result-form') {
+    panel.reset();
+    panel.querySelector('.form-error').hidden = true;
+  }
+  panel.hidden = true;
   trigger.setAttribute('aria-expanded', 'false');
   trigger.focus();
 }
 
 async function openPasteForm(trigger) {
-  const form = document.getElementById('result-form');
+  const form = document.getElementById(trigger.getAttribute('aria-controls'));
   if (!form.hidden) {
-    closePasteForm(form);
+    closePastePanel(form);
+    return;
+  }
+  form.hidden = false;
+  trigger.setAttribute('aria-expanded', 'true');
+  if (form.id === 'paste-notice') {
+    form.querySelector('button').focus();
     return;
   }
   const field = form.elements.result;
-  form.hidden = false;
-  trigger.setAttribute('aria-expanded', 'true');
   field.focus();
   const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -1029,19 +1018,13 @@ async function openPasteForm(trigger) {
     const text = await navigator.clipboard.readText();
     if (!form.isConnected || form.hidden || field.value || !/^\s*la\s+palabra\s+del\s+d[ií]a\b/iu.test(text)) return;
     field.value = text.slice(0, field.maxLength);
-    confirmPastedResult(form);
   } catch {
     // The open text field still accepts a manual paste when access is denied.
   }
 }
 
 main.addEventListener('paste', (event) => {
-  if (event.target.id === 'result-input' && event.clipboardData) {
-    event.preventDefault();
-    event.target.value = event.clipboardData.getData('text').slice(0, event.target.maxLength);
-    confirmPastedResult(event.target.form);
-  }
-  if (event.target.name === 'letter') {
+  if (event.target.name === 'letter' && event.clipboardData) {
     event.preventDefault();
     fillLetters(event.target, event.clipboardData.getData('text'));
   }
@@ -1063,21 +1046,17 @@ main.addEventListener('submit', async (event) => {
   const form = event.target;
   event.preventDefault();
   if (working) return;
-  if (form.id === 'result-form' && form.dataset.stage !== 'confirm') {
-    confirmPastedResult(form);
-    return;
-  }
   working = true;
-  const submit = form.querySelector(form.id === 'result-form' ? '[data-save-result]' : 'button[type="submit"]');
+  const submit = form.querySelector('button[type="submit"]');
   if (submit) submit.disabled = true;
   try {
     if (form.id === 'login-form' || form.id === 'password-form') {
       await submitAccount(form);
     } else if (form.id === 'result-form') {
       const raw = form.elements.result.value;
+      const day = form.dataset.day;
       let attempt;
       if (connectedMode) {
-        const day = form.dataset.day;
         parseResult(raw, day);
         const updated = await queryLeague(supabase, 'record_result', { p_day: day, p_shared_result: raw });
         if (!session) return;
@@ -1085,11 +1064,11 @@ main.addEventListener('submit', async (event) => {
         if (!attempt) throw new Error('No se ha podido confirmar el registro. Vuelve a intentarlo.');
         replaceSnapshot(updated);
       } else {
-        attempt = saveResult(state, leagueMonth(state, selectedDay.slice(0, 7), selectedDay).groups, selectedDay, raw);
+        attempt = saveResult(state, leagueMonth(state, day.slice(0, 7), day).groups, day, raw);
         invalidateHistory(state);
         persist();
       }
-      render();
+      render({ focus: '[data-paste-result]' });
       message('Resultado ' + attempt + '/6 guardado.');
     } else if (current === 'admin' && form.id === 'word-form') {
       const raw = [...form.querySelectorAll('input[name="letter"]')].map((field) => field.value).join('');
@@ -1252,7 +1231,7 @@ async function submitAccount(form) {
 }
 
 async function refreshSnapshot() {
-  const pasteOpen = () => main.querySelector('#result-form:not([hidden])');
+  const pasteOpen = () => main.querySelector(':is(#result-form, #paste-notice):not([hidden])');
   if (!connectedMode || document.hidden || !state || !session || working || pasteOpen()) return;
   const previous = state;
   try {
