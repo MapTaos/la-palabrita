@@ -21,3 +21,11 @@ export async function queryLeague(client, operation = 'snapshot', args) {
   }
   return data;
 }
+
+export async function queryHistory(client) {
+  const { data, error } = await client.rpc('palabrita_history');
+  if (error && !['PGRST202', '42883'].includes(error.code)) {
+    console.warn('El histórico de la liga no está disponible.', error.code);
+  }
+  return error ? null : data;
+}
