@@ -14,7 +14,6 @@ const icons = {
   award: '<circle cx="12" cy="8" r="5"/><path d="m9 12-2 9 5-3 5 3-2-9"/>',
   lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/>',
   unlock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 7.5-2m-3.5 9v3"/>',
-  clipboard: '<rect x="5" y="4" width="14" height="17" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1"/><path d="M9 11h6m-6 4h6"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   left: '<path d="m15 6-6 6 6 6"/>',
   right: '<path d="m9 6 6 6-6 6"/>',
@@ -164,16 +163,19 @@ function renderNav() {
 }
 
 function playerLink(id, name = nameOf(id)) {
-  return `<button class="player-link" type="button" data-evolve="${id}">${avatar(id)}<span${id === state.player ? ' class="session-name"' : ''}>${escape(name)}</span>${id === state.player ? '<span class="you">Tú</span>' : ''}</button>`;
+  const mine = id === state.player;
+  const monthly = current === 'mes';
+  const nameClass = mine ? (monthly ? ' class="session-highlight"' : ' class="session-name"') : '';
+  return `<button class="player-link" type="button" data-evolve="${id}">${avatar(id)}<span${nameClass}>${escape(name)}</span>${mine && !monthly ? '<span class="you">Tú</span>' : ''}</button>`;
 }
 
 function calendarControls(kind, previousDisabled, nextDisabled) {
-  const month = kind === 'month';
-  const arrowClass = month ? 'button' : 'button button-icon';
-  return `<div class="calendar-controls${month ? ' month-controls' : ''}" aria-label="Navegación por ${kind === 'day' ? 'días' : 'meses'}">
-    <button class="${arrowClass}" type="button" data-period="${kind}" data-step="-1" aria-label="${kind === 'day' ? 'Día anterior' : 'Mes anterior'}" ${previousDisabled ? 'disabled' : ''}>${month ? '<span aria-hidden="true">◀</span> Anterior' : icon('left')}</button>
+  const compact = kind === 'month' || kind === 'day';
+  const arrowClass = compact ? 'button' : 'button button-icon';
+  return `<div class="calendar-controls${compact ? ' compact-period-controls' : ''}" aria-label="Navegación por ${kind === 'day' ? 'días' : 'meses'}">
+    <button class="${arrowClass}" type="button" data-period="${kind}" data-step="-1" aria-label="${kind === 'day' ? 'Día anterior' : 'Mes anterior'}" ${previousDisabled ? 'disabled' : ''}>${compact ? '<span aria-hidden="true">◀</span> Anterior' : icon('left')}</button>
     <button class="button" type="button" data-period="${kind}" data-step="0">${kind === 'day' ? 'Hoy' : kind === 'medal' ? 'Último' : 'Actual'}</button>
-    <button class="${arrowClass}" type="button" data-period="${kind}" data-step="1" aria-label="${kind === 'day' ? 'Día siguiente' : 'Mes siguiente'}" ${nextDisabled ? 'disabled' : ''}>${month ? 'Siguiente <span aria-hidden="true">▶</span>' : icon('right')}</button>
+    <button class="${arrowClass}" type="button" data-period="${kind}" data-step="1" aria-label="${kind === 'day' ? 'Día siguiente' : 'Mes siguiente'}" ${nextDisabled ? 'disabled' : ''}>${compact ? 'Siguiente <span aria-hidden="true">▶</span>' : icon('right')}</button>
   </div>`;
 }
 
@@ -182,50 +184,49 @@ function tiles(word) {
     '<span class="tile' + (word ? '' : ' tile-empty') + '" aria-hidden="true">' + char + '</span>').join('')}</div>`;
 }
 
-function resultCard(day, today, membership) {
-  const mine = membership ? readResult(state, state.player, day) : undefined;
-  const open = openRound(day, state.clock);
-  const status = open ? 'Jornada abierta' : today ? 'Abre a las 06:00' : 'Jornada cerrada';
-  let content;
-  if (mine) {
-    content = `<div class="success-block"><strong class="saved-score">${mine}/6</strong><strong>Resultado registrado</strong>
-      <span class="muted">${open ? 'Ya puedes ver las partidas del grupo.' : 'Puedes consultar los resultados de esta jornada.'}</span></div>`;
-  } else if (open && membership) {
-    content = `<p class="card-desc">Copia tu partida con el botón Compartir del juego.</p>
-      <form id="result-form">
-        <label for="result-input" class="field-label">Resultado oficial</label>
+function pasteCard(day, membership) {
+  if (!membership || !openRound(day, state.clock)) {
+    const reason = membership ? 'Puedes registrar tu partida desde las 06:00, hora de Galicia.'
+      : connectedMode ? 'Tu cuenta no está inscrita para esta jornada.' : 'Elige un perfil de jugador inscrito.';
+    return '<p class="panel today-status muted">' + reason + '</p>';
+  }
+  return `<section class="paste-card">
+    <button class="button button-primary paste-result-button" type="button" data-paste-result
+      aria-expanded="false" aria-controls="result-form"><span aria-hidden="true">📋</span> Pegar resultado</button>
+    <form class="panel paste-form" id="result-form" data-day="${day}" hidden>
+      <div data-result-editor>
+        <label for="result-input" class="field-label">Pega aquí tu resultado oficial</label>
         <textarea id="result-input" name="result" placeholder="La palabra del día #${gameNumber(day)} 4/6" maxlength="2000" required aria-describedby="result-error"></textarea>
-        <p class="form-error" id="result-error" role="alert" hidden></p>
         <div class="form-actions">
           ${connectedMode ? '' : '<button class="button button-text" type="button" data-sample>Usar un ejemplo</button>'}
-          <button class="button button-primary" type="submit">${icon('check')} Registrar resultado</button>
+          <button class="button button-primary" type="submit">Aceptar</button>
         </div>
-      </form>`;
-  } else {
-    const notEnrolled = connectedMode ? 'Tu cuenta no está inscrita para esta jornada.' : 'Elige un perfil de jugador inscrito para registrar una partida.';
-    const reason = today ? (membership ? 'Puedes registrar tu partida desde las 06:00, hora de Galicia.' : notEnrolled) :
-      'El plazo para registrar resultados terminó a las 23:59, hora de Galicia.';
-    content = '<div class="inactive-block muted">' + reason + '</div>';
-  }
-  return `<section class="panel card" aria-labelledby="result-title">
-    <div class="card-top"><div class="card-title">${icon('clipboard')}<h2 id="result-title">${today ? 'Registra tu resultado' : 'Tu resultado'}</h2></div>
-      <span class="pill ${open ? 'pill-live' : ''}">${status}</span></div>${content}</section>`;
+      </div>
+      <div class="paste-review" data-result-confirmation hidden>
+        <div><span class="field-label">Resultado detectado</span><strong id="detected-result"></strong></div>
+        <button class="button button-primary" type="submit" data-save-result>Guardar resultado</button>
+      </div>
+      <p class="form-error" id="result-error" role="alert" hidden></p>
+      <button class="button button-text" type="button" data-cancel-result>Cerrar</button>
+    </form>
+  </section>`;
 }
 
-function positionCard(position, group) {
-  return `<aside class="panel card position-card" aria-labelledby="position-title">
-    <div class="card-title">${icon('chart')}<h2 id="position-title">Tu posición</h2></div>
-    <strong class="position-score">${position}º/G${group}</strong>
-  </aside>`;
+function personalResult(attempt, position, group, today) {
+  const label = today ? 'Tú:' : 'Tu resultado';
+  const score = attempt ? '<strong class="personal-attempt">' + attempt + '/6</strong>' : '<span class="muted">Sin resultado</span>';
+  const placement = position == null ? '' : '<span class="personal-position" aria-label="Puesto general ' + position +
+    ' en el grupo ' + group + '">' + position + 'º/G' + group + '</span>';
+  return `<section class="panel personal-result" aria-label="${attempt ? 'Resultado registrado' : label}">
+    <h2>${label}</h2>${score}${placement}</section>`;
 }
 
 function wordCard(day) {
   const word = readWord(state, day);
   return `<aside class="panel card word-card" aria-labelledby="word-title">
-    <div class="card-top"><div class="card-title">${icon('grid')}<h2 id="word-title">Palabra de la jornada</h2></div>
-      <span class="pill">#${gameNumber(day)}</span></div>
+    <div class="card-top"><div class="card-title">${icon('grid')}<h2 id="word-title">Palabra</h2></div></div>
     <div class="word-focus">${tiles(word)}
-      <p>${word ? capitalize(dayLabel(day)) : 'Palabra sin publicar para esta jornada.'}</p>
+      ${word ? '' : '<p>Palabra sin publicar para esta jornada.</p>'}
     </div>
   </aside>`;
 }
@@ -323,9 +324,10 @@ function standings(data, day = null, previous = null, zones = null) {
       : '<p class="empty">Sin jugadores en este grupo.</p>';
     const heading = day
       ? tag(group) + '<span><span class="group-name">Grupo ' + group + '</span> <span class="group-count">' + rows.length + ' jugadores</span></span>'
-      : '<span class="group-name month-group-name" data-group="' + group + '">Grupo ' + group + '</span>';
+      : '<span class="group-name">Grupo ' + group + '</span>';
+    const headingStyle = day ? '' : ' class="month-group-heading" data-group="' + group + '"';
     return `<details class="panel group-card" data-group-details="${group}" ${expanded.has(group) ? 'open' : ''}>
-      <summary>${heading}${icon('down')}</summary>
+      <summary${headingStyle}>${heading}${icon('down')}</summary>
       ${content}
     </details>`;
   }).join('')}</div>`;
@@ -351,24 +353,19 @@ function todayView() {
   const previous = month === previousDay.slice(0, 7) ? leagueMonth(state, month, previousDay) : null;
   const see = canSeeRound(state, day);
   const group = groupNumber(data.groups, state.player);
-  const ownPosition = today && see
+  const attempt = readResult(state, state.player, day);
+  const ownPosition = today && attempt && see
     ? data.ranked[group - 1]?.find(({ id }) => id === state.player)?.overallPosition
     : null;
-  const sideCard = today
-    ? ownPosition != null ? positionCard(ownPosition, group) : ''
-    : wordCard(day);
-  return `<header class="page-head head-split">
-    <div>
-      <div class="context-line">${icon('calendar')}<time datetime="${day}">${capitalize(dayLabel(day))} de ${day.slice(0, 4)}</time><span class="divider">/</span><span>Partida #${gameNumber(day)}</span></div>
-      <h1>${today ? 'Jornada de hoy' : 'Jornada anterior'}</h1>
-      <p>${today ? 'Registra tu partida y sigue la clasificación de tu grupo.' : 'Consulta los resultados y la clasificación de ese día.'}</p>
-    </div>
-    <div class="head-aside">${calendarControls('day', day === firstMonth(state) + '-01', today)}</div>
+  const personal = today && !attempt ? pasteCard(day, group) : personalResult(attempt, ownPosition, group, today);
+  return `<header class="today-header">
+      <h1 class="context-line">${icon('calendar')}<time datetime="${day}">${capitalize(dayLabel(day))} de ${day.slice(0, 4)}</time><span class="divider">/</span><span>Partida #${gameNumber(day)}</span></h1>
     </header>
-    <div class="today-grid${sideCard ? '' : ' single-card'}">${resultCard(day, today, group)}${sideCard}</div>
-    <section class="section" aria-labelledby="day-ranking">
-      <div class="section-head"><div><h2 id="day-ranking">Clasificación de la jornada</h2><p>Por media del mes · Variación frente a ayer</p></div></div>
-      ${!see ? '<p class="notice">' + icon('lock') + 'Los resultados de los demás se desbloquean cuando registras el tuyo.</p>' : ''}
+    <div class="today-entry">${personal}${today ? '' : wordCard(day)}</div>
+    <div class="today-period">${calendarControls('day', day === firstMonth(state) + '-01', today)}</div>
+    <section class="today-ranking" aria-labelledby="day-ranking">
+      <div class="section-head"><h2 id="day-ranking">Clasificación</h2></div>
+      ${!see ? '<p class="notice">' + icon('lock') + 'Registra tu resultado para ver los de los demás.</p>' : ''}
       ${standings(data, day, previous)}
     </section>`;
 }
@@ -429,19 +426,20 @@ function categoryTable(data, end) {
     const css = index === 8 ? 'category-absence' : periodStart && index === 0 ? 'period-start' : '';
     return `<td${css ? ' class="' + css + '"' : ''}>${content}</td>`;
   }).join('');
-  const cols = '<col span="7"><col class="category-games"><col class="category-misses">';
+  const monthlyCols = '<col span="7" class="category-month-value"><col class="category-month-games"><col class="category-month-misses">';
+  const historicalCols = '<col span="7"><col class="category-history-games"><col class="category-history-misses">';
   return `<details class="section panel group-card" id="categories" ${accordions.get('categories') ? 'open' : ''}>
     <summary><h3>Resultados por categoría</h3>${icon('down')}</summary>
     <p class="table-hint">El histórico acumula hasta el mes seleccionado.</p>
     <div class="category-scroll table-scroll" tabindex="0" role="region" aria-label="Desplazar resultados por categoría">
-      <table class="category-table" aria-label="Resultados por categoría: histórico y mes">
-        <colgroup><col class="category-name"></colgroup><colgroup>${cols}</colgroup><colgroup>${cols}</colgroup>
-        <thead><tr><th class="category-player category-name-cell" scope="col" rowspan="2">Jugador</th><th scope="colgroup" colspan="9">Histórico total</th>
-          <th scope="colgroup" colspan="9" class="period-start">${monthName}</th></tr><tr>${heads()}${heads(true)}</tr></thead>
+      <table class="category-table" aria-label="Resultados por categoría: mes e histórico">
+        <colgroup><col class="category-name"></colgroup><colgroup>${monthlyCols}</colgroup><colgroup>${historicalCols}</colgroup>
+        <thead><tr><th class="category-player category-name-cell" scope="col" rowspan="2">Jugador</th><th scope="colgroup" colspan="9">${monthName}</th>
+          <th scope="colgroup" colspan="9" class="period-start">Histórico total</th></tr><tr>${heads()}${heads(true)}</tr></thead>
         ${data.ranked.map((players, group) => `<tbody data-group="${group + 1}">
-          ${data.archived ? '' : `<tr class="category-group"><th scope="rowgroup" class="category-player" colspan="19">${tag(group + 1)}</th></tr>`}
+          ${data.archived ? '' : `<tr class="category-group"><th scope="rowgroup" class="category-player category-name-cell">Grupo ${group + 1}</th><td colspan="18"></td></tr>`}
           ${players.map((row) => `<tr${row.id === state.player ? ' class="is-self"' : ''}><th class="category-player category-name-cell" scope="row">${playerLink(row.id, monthlyNameOf(row.id))}</th>
-            ${cells(totals.get(row.id), historicalBest)}${cells(categoryValues(row), monthlyBest, true)}</tr>`).join('')}
+            ${cells(categoryValues(row), monthlyBest)}${cells(totals.get(row.id), historicalBest, true)}</tr>`).join('')}
         </tbody>`).join('')}
       </table>
     </div>
@@ -755,6 +753,7 @@ function restoreNavigation(entry, top = true) {
     filterGroup = [1, 2, 3, 4, 'history'].includes(saved.filterGroup) ? saved.filterGroup : null;
   }
   render({ top });
+  if (top && current === 'hoy') void refreshSnapshot();
 }
 
 function render({ top = false, focus } = {}) {
@@ -781,6 +780,7 @@ function jump(view, recordSameView = false) {
     rememberNavigation('pushState', '#' + view);
   }
   render({ top: true });
+  if (current === 'hoy') void refreshSnapshot();
 }
 
 function changeClock(day) {
@@ -809,6 +809,7 @@ function adjustPeriod(kind, step) {
     kind === 'medal' ? medalMonth : evolutionEnd;
   if (after !== before) rememberNavigation('pushState', '#' + current);
   render({ focus: '[data-period="' + kind + '"][data-step="' + step + '"]:not(:disabled)' });
+  if (kind === 'day' && selectedDay === state.clock.day) void refreshSnapshot();
 }
 
 document.addEventListener('click', async (event) => {
@@ -851,6 +852,10 @@ document.addEventListener('click', async (event) => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem(THEME_STORAGE, theme);
     updateThemeButton();
+  } else if (target.hasAttribute('data-paste-result')) {
+    if (!working) await openPasteForm(target);
+  } else if (target.hasAttribute('data-cancel-result')) {
+    if (!working) closePasteForm(target.form);
   } else if (target.hasAttribute('data-sample')) {
     const field = document.getElementById('result-input');
     field.value = sampleResult(selectedDay);
@@ -957,7 +962,63 @@ main.addEventListener('input', (event) => {
   }
 });
 
+function confirmPastedResult(form) {
+  const field = form.elements.result;
+  try {
+    const attempt = parseResult(field.value, form.dataset.day);
+    form.querySelector('#detected-result').textContent = attempt + '/6';
+    form.querySelector('[data-result-editor]').hidden = true;
+    form.querySelector('[data-result-confirmation]').hidden = false;
+    form.querySelector('.form-error').hidden = true;
+    form.dataset.stage = 'confirm';
+    form.querySelector('[data-save-result]').focus();
+  } catch (error) {
+    issue(form, error);
+    field.focus();
+  }
+}
+
+function closePasteForm(form) {
+  const trigger = main.querySelector('[data-paste-result]');
+  form.reset();
+  delete form.dataset.stage;
+  form.querySelector('[data-result-editor]').hidden = false;
+  form.querySelector('[data-result-confirmation]').hidden = true;
+  form.querySelector('.form-error').hidden = true;
+  form.hidden = true;
+  trigger.setAttribute('aria-expanded', 'false');
+  trigger.focus();
+}
+
+async function openPasteForm(trigger) {
+  const form = document.getElementById('result-form');
+  if (!form.hidden) {
+    closePasteForm(form);
+    return;
+  }
+  const field = form.elements.result;
+  form.hidden = false;
+  trigger.setAttribute('aria-expanded', 'true');
+  field.focus();
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (!connectedMode || ios || !navigator.clipboard?.readText) return;
+  try {
+    const text = await navigator.clipboard.readText();
+    if (!form.isConnected || form.hidden || field.value || !/^\s*la\s+palabra\s+del\s+d[ií]a\b/iu.test(text)) return;
+    field.value = text.slice(0, field.maxLength);
+    confirmPastedResult(form);
+  } catch {
+    // The open text field still accepts a manual paste when access is denied.
+  }
+}
+
 main.addEventListener('paste', (event) => {
+  if (event.target.id === 'result-input' && event.clipboardData) {
+    event.preventDefault();
+    event.target.value = event.clipboardData.getData('text').slice(0, event.target.maxLength);
+    confirmPastedResult(event.target.form);
+  }
   if (event.target.name === 'letter') {
     event.preventDefault();
     fillLetters(event.target, event.clipboardData.getData('text'));
@@ -980,8 +1041,12 @@ main.addEventListener('submit', async (event) => {
   const form = event.target;
   event.preventDefault();
   if (working) return;
+  if (form.id === 'result-form' && form.dataset.stage !== 'confirm') {
+    confirmPastedResult(form);
+    return;
+  }
   working = true;
-  const submit = form.querySelector('button[type="submit"]');
+  const submit = form.querySelector(form.id === 'result-form' ? '[data-save-result]' : 'button[type="submit"]');
   if (submit) submit.disabled = true;
   try {
     if (form.id === 'login-form' || form.id === 'password-form') {
@@ -990,7 +1055,7 @@ main.addEventListener('submit', async (event) => {
       const raw = form.elements.result.value;
       let attempt;
       if (connectedMode) {
-        const day = selectedDay;
+        const day = form.dataset.day;
         parseResult(raw, day);
         const updated = await queryLeague(supabase, 'record_result', { p_day: day, p_shared_result: raw });
         if (!session) return;
@@ -1164,21 +1229,24 @@ async function submitAccount(form) {
   await startConnection();
 }
 
+async function refreshSnapshot() {
+  const pasteOpen = () => main.querySelector('#result-form:not([hidden])');
+  if (!connectedMode || document.hidden || !state || !session || working || pasteOpen()) return;
+  const previous = state;
+  try {
+    const updated = await queryLeague(supabase);
+    if (!working && state === previous && !pasteOpen()) {
+      replaceSnapshot(updated);
+      render();
+    }
+  } catch {
+    // Keep the last confirmed standings visible while offline.
+  }
+}
+
 if (connectedMode) {
   startConnection();
-  document.addEventListener('visibilitychange', async () => {
-    if (document.hidden || !state || !session || working || main.querySelector('textarea')?.value) return;
-    const previous = state;
-    try {
-      const updated = await queryLeague(supabase);
-      if (!working && state === previous && !main.querySelector('textarea')?.value) {
-        replaceSnapshot(updated);
-        render();
-      }
-    } catch {
-      // Keep the last confirmed standings visible while offline.
-    }
-  });
+  document.addEventListener('visibilitychange', refreshSnapshot);
 } else {
   ensureActiveProfile();
   restoreNavigation(history.state, false);
