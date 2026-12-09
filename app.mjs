@@ -309,16 +309,35 @@ function monthlyGroupCards(rows, group, zones) {
     </section>`).join('')}</div>`;
 }
 
+function historicalStandings(month, rows, medals) {
+  const firstGroupSize = month < '2025-01' ? 8 : 9;
+  const lastPositions = [firstGroupSize, firstGroupSize + 10, firstGroupSize + 20, Infinity];
+  const ranked = lastPositions.map(() => []);
+  for (const row of rows) {
+    if (row.overallPosition == null) continue;
+    const groupIndex = lastPositions.findIndex((last) => row.overallPosition <= last);
+    ranked[groupIndex].push(row);
+  }
+  const zones = new Map(medals.map(({ id, medalIndex }) => [id, { zone: 'medal', medal: medalIndex }]));
+  return standings({ ranked, archived: true }, null, null, zones);
+}
+
 function standings(data, day = null, previous = null, zones = null) {
   const scope = day ? 'hoy' : 'mes';
   const expanded = accordions.get(scope) ?? new Set([1, 2, 3, 4]);
   accordions.set(scope, expanded);
   return `<div class="group-stack">${data.ranked.map((rows, index) => {
     const group = index + 1;
+    let content;
+    if (day || data.archived) {
+      const title = 'Clasificación del grupo ' + group;
+      content = '<div class="table-scroll">' + groupTable(rows, data.archived ? 0 : group, day, previous, zones, title) + '</div>';
+    } else {
+      content = monthlyGroupCards(rows, group, zones);
+    }
     return `<details class="panel group-card" data-group-details="${group}" ${expanded.has(group) ? 'open' : ''}>
       <summary>${tag(group)}<span><span class="group-name">Grupo ${group}</span> <span class="group-count">${rows.length} jugadores</span></span>${icon('down')}</summary>
-      ${day ? '<div class="table-scroll">' + groupTable(rows, group, day, previous, null, 'Clasificación del grupo ' + group) + '</div>' :
-        monthlyGroupCards(rows, group, zones)}
+      ${content}
     </details>`;
   }).join('')}</div>`;
 }
@@ -435,8 +454,6 @@ function monthView() {
   const closed = month < currentMonth;
   const data = monthlyRecord(state, month);
   const rows = data.ranked.flat();
-  const publishedRows = rows.filter((row) => row.position != null);
-  const archiveMedals = new Map(data.medals.map(({ id, medalIndex }) => [id, { zone: 'medal', medal: medalIndex }]));
   const closedDays = closed ? Number(monthEnd(month).slice(-2)) : Number(state.clock.day.slice(-2)) - 1;
   return `<header class="page-head head-split">
     <div><div class="context-line">${icon('grid')} <span>Clasificación mensual</span></div>
@@ -449,7 +466,7 @@ function monthView() {
     </div>
     ${closed ? '' : '<p class="standings-status">Puestos provisionales</p>'}
     ${data.archived
-      ? `<div class="panel table-scroll">${groupTable(publishedRows, 0, null, null, archiveMedals, 'Clasificación histórica')}</div>`
+      ? historicalStandings(month, rows, data.medals)
       : standings(data, null, null, monthlyZones(data, month))}
     ${categoryTable(data, month)}
     ${closed && !data.archived ? movementList(data) : ''}
