@@ -4,7 +4,7 @@ import {
   firstMonth, firstMonthlyRecord, freshState, galiciaDay, gameNumber, invalidateHistory, leagueMonth, monthEnd, monthLabel,
   monthShift, monthlyRecord, openRound, parseResult, playerById, readResult, readWord, rosterPlayers, sampleResult,
   saveResult, saveWord, validDay
-} from './league.mjs?v=20261210-2';
+} from './league.mjs?v=20261210-3';
 import { connectedMode, connectSupabase, inviteLeaguePlayer, queryHistory, queryLeague } from './supabase.mjs?v=20261210-2';
 
 const icons = {
@@ -72,6 +72,7 @@ let evolutionRange = '6';
 let selectedPlayers = new Set(state ? [state.player] : []);
 let filterGroup = null;
 const accordions = new Map();
+const pastedResults = new WeakMap();
 let toastTimer;
 let supabase;
 let session;
@@ -204,13 +205,16 @@ function pasteCard(day, membership, attempt) {
     <button class="button button-primary paste-result-button" type="button" data-paste-result
       aria-expanded="false" aria-controls="${canRegister ? 'result-form' : 'paste-notice'}"><span aria-hidden="true">📋</span> Pegar resultado</button>
     ${canRegister ? `<form class="panel paste-form" id="result-form" data-day="${day}" hidden>
-      <label for="result-input" class="field-label">Pega aquí tu resultado oficial</label>
-      <textarea id="result-input" name="result" placeholder="La palabra del día #${gameNumber(day)} 4/6" maxlength="2000" required aria-describedby="result-error"></textarea>
+      <output class="paste-summary" aria-live="polite"></output>
+      <label class="paste-fallback" data-paste-fallback hidden>
+        <span class="field-label">Pega aquí el resultado</span>
+        <textarea id="result-input" name="result" spellcheck="false" aria-describedby="result-error"></textarea>
+      </label>
       <p class="form-error" id="result-error" role="alert" hidden></p>
       <div class="form-actions">
         ${connectedMode ? '' : '<button class="button button-text" type="button" data-sample>Usar un ejemplo</button>'}
-        <button class="button button-text" type="button" data-close-paste>Cerrar</button>
-        <button class="button button-primary" type="submit">Aceptar</button>
+        <button class="button button-text" type="button" data-close-paste>Cancelar</button>
+        <button class="button button-primary" type="submit" disabled>Aceptar</button>
       </div>
     </form>` : `<div class="panel paste-notice" id="paste-notice" hidden>
       <p role="status">${reason}</p>
@@ -271,7 +275,10 @@ function tableRows(rows, group, day, previous, zones) {
       const before = previous?.ranked[group - 1]?.find((item) => item.id === player);
       const comparable = before?.overallPosition != null && row.overallPosition != null;
       const change = comparable ? before.overallPosition - row.overallPosition : 0;
-      const resultText = !visible && !mine ? '<span class="result-hidden" aria-label="Oculto">' + icon('lock') + '</span>' :
+      const hasHiddenResult = !visible && !mine && (state.players
+        ? state.dailyPreview?.[player]?.hasPlayed ?? !state.dailyPreview
+        : Boolean(readResult(state, player, day)));
+      const resultText = hasHiddenResult ? '<span class="result-hidden" aria-label="Resultado oculto">' + icon('lock') + '</span>' :
         result ? '<span class="result-cell ' + (result === 'X' ? 'fail' : '') + '">' + result + '/6</span>' : '<span class="muted">Falta</span>';
       const changeText = change ? `<span class="movement ${change > 0 ? 'gain' : 'loss'}" aria-label="${change > 0 ? 'Sube' : 'Baja'} ${Math.abs(change)} puestos">${icon(change > 0 ? 'up' : 'down')}${Math.abs(change)}</span>` :
         '<span class="muted" aria-label="' + (comparable ? 'Sin cambios' : 'Sin comparación de puestos') + '">–</span>';
@@ -356,7 +363,7 @@ function todayView() {
   const day = selectedDay;
   const month = day.slice(0, 7);
   const today = day === state.clock.day;
-  const data = leagueMonth(state, month, day);
+  const data = leagueMonth(state, month, day, state.player, { livePreview: true });
   const previousDay = dateShift(day, -1);
   const previous = month === previousDay.slice(0, 7) ? leagueMonth(state, month, previousDay) : null;
   const see = canSeeRound(state, day);
@@ -368,7 +375,7 @@ function todayView() {
   const personal = personalResult(attempt, ownPosition, group, today ? null : readWord(state, day));
   const canEnterWord = today && attempt && (!connectedMode || state.admin) && !state.words[day];
   const hasStandings = data?.groups.some((ids) => ids.length);
-  const zones = see && hasStandings ? monthlyZones(data, month, day) : null;
+  const zones = hasStandings && (see || state.dailyPreview || !connectedMode) ? monthlyZones(data, month, day) : null;
   return `<div class="today-period">${calendarControls('day', day <= firstDailyDate(), today)}</div>
     <div class="today-entry">${personal}${today ? pasteCard(day, group, attempt) : ''}
       ${canEnterWord ? `<details class="panel info today-word-entry"><summary>Registrar la palabra</summary>${wordForm('today-word-form', day)}</details>` : ''}
@@ -480,7 +487,7 @@ function monthView() {
 function helpView() {
   return `<header class="page-head"><h1>Ayuda</h1></header>
     <section class="panel card help-section" aria-labelledby="help-daily"><h2 id="help-daily">Jornada diaria</h2>
-      <p>Registra tu resultado para ver el de los demás. La jornada empieza a las 06:00 y termina a las 05:59 del día siguiente, hora de Galicia. La palabra se muestra cuando comienza la jornada siguiente.</p>
+      <p>La clasificación de Hoy se actualiza con las partidas registradas. Guarda tu resultado para ver los intentos de los demás. La jornada empieza a las 06:00 y termina a las 05:59 del día siguiente, hora de Galicia. La palabra se muestra cuando comienza la jornada siguiente.</p>
     </section>
     <section class="section panel card help-section" aria-labelledby="help-scoring"><h2 id="help-scoring">Cómo se calcula la clasificación</h2>
       <p>La media es la suma de los intentos dividida entre las partidas jugadas más las faltas. Cada acierto cuenta por sus intentos, de 1 a 6. Un X/6 y una falta valen 7. El X/6 cuenta como partida jugada y la falta se cuenta al cerrar el día, desde el día 1 del mes.</p>
@@ -991,10 +998,8 @@ document.addEventListener('click', async (event) => {
   } else if (target.hasAttribute('data-close-paste')) {
     if (!working) closePastePanel(target.closest('#result-form, #paste-notice'));
   } else if (target.hasAttribute('data-sample')) {
-    const field = document.getElementById('result-input');
-    field.value = sampleResult(selectedDay);
-    field.focus();
-    field.setSelectionRange(0, 0);
+    const form = target.form;
+    showPastedResult(form, sampleResult(form.dataset.day));
   } else if (evolve) {
     selectedPlayers = new Set([evolve]);
     const groups = leagueMonth(state, state.clock.day.slice(0, 7)).groups;
@@ -1124,18 +1129,39 @@ main.addEventListener('compositionend', (event) => {
 
 function closePastePanel(panel) {
   const trigger = main.querySelector('[data-paste-result]');
-  if (panel.id === 'result-form') {
-    panel.reset();
-    panel.querySelector('.form-error').hidden = true;
-  }
+  pastedResults.delete(panel);
   panel.hidden = true;
   trigger.setAttribute('aria-expanded', 'false');
   trigger.focus();
 }
 
+function showPastedResult(form, text) {
+  const draft = pastedResults.get(form);
+  if (!draft) return;
+  const summary = form.querySelector('output');
+  const accept = form.querySelector('button[type="submit"]');
+  draft.raw = null;
+  accept.disabled = true;
+  summary.textContent = '';
+  try {
+    const day = form.dataset.day;
+    const attempt = parseResult(text, day);
+    draft.raw = text;
+    summary.textContent = 'La palabra del día #' + gameNumber(day) + ' ' + attempt + '/6';
+    form.querySelector('.form-error').hidden = true;
+    form.querySelector('[data-paste-fallback]').hidden = true;
+    form.elements.result.value = '';
+    accept.disabled = false;
+    accept.focus({ preventScroll: true });
+  } catch (error) {
+    issue(form, error);
+    form.querySelector('[data-close-paste]').focus({ preventScroll: true });
+  }
+}
+
 async function openPasteForm(trigger) {
   const form = document.getElementById(trigger.getAttribute('aria-controls'));
-  if (!form.hidden) {
+  if (form.id === 'paste-notice' && !form.hidden) {
     closePastePanel(form);
     return;
   }
@@ -1145,24 +1171,34 @@ async function openPasteForm(trigger) {
     form.querySelector('button').focus();
     return;
   }
-  const field = form.elements.result;
-  field.focus();
-  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  if (!connectedMode || ios || !navigator.clipboard?.readText) return;
+  const draft = { raw: null };
+  pastedResults.set(form, draft);
+  const summary = form.querySelector('output');
+  summary.textContent = 'Leyendo el portapapeles…';
+  form.querySelector('.form-error').hidden = true;
+  form.querySelector('[data-paste-fallback]').hidden = true;
+  form.querySelector('button[type="submit"]').disabled = true;
+  const current = () => form.isConnected && !form.hidden && pastedResults.get(form) === draft;
   try {
     const text = await navigator.clipboard.readText();
-    if (!form.isConnected || form.hidden || field.value || !/^\s*la\s+palabra\s+del\s+d[ií]a\b/iu.test(text)) return;
-    field.value = text.slice(0, field.maxLength);
+    if (current()) showPastedResult(form, text);
   } catch {
-    // The open text field still accepts a manual paste when access is denied.
+    if (!current()) return;
+    summary.textContent = '';
+    issue(form, new Error('El navegador no permitió leer el portapapeles. Pulsa Pegar resultado para volver a intentar o pégalo aquí.'));
+    form.querySelector('[data-paste-fallback]').hidden = false;
   }
 }
 
 main.addEventListener('paste', (event) => {
-  if (event.target.name === 'letter' && event.clipboardData) {
+  if (!event.clipboardData) return;
+  const text = event.clipboardData.getData('text');
+  if (event.target.name === 'letter') {
     event.preventDefault();
-    fillLetters(event.target, event.clipboardData.getData('text'));
+    fillLetters(event.target, text);
+  } else if (event.target.id === 'result-input') {
+    event.preventDefault();
+    showPastedResult(event.target.form, text);
   }
 });
 
@@ -1207,7 +1243,8 @@ main.addEventListener('submit', async (event) => {
     if (form.id === 'login-form' || form.id === 'password-form') {
       await submitAccount(form);
     } else if (form.id === 'result-form') {
-      const raw = form.elements.result.value;
+      const raw = pastedResults.get(form)?.raw;
+      if (!raw) return;
       const day = form.dataset.day;
       let attempt;
       if (connectedMode) {
@@ -1254,7 +1291,7 @@ main.addEventListener('submit', async (event) => {
     issue(form, error);
   } finally {
     working = false;
-    if (submit) submit.disabled = false;
+    if (submit) submit.disabled = form.id === 'result-form' && !pastedResults.get(form)?.raw;
   }
 });
 

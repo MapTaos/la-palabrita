@@ -93,6 +93,8 @@ export function openRound(day, clock) {
 }
 
 export function parseResult(text, day) {
+  if (!text.trim()) throw new Error('El portapapeles está vacío. Copia el resultado con Compartir en el juego.');
+  if (text.length > 2000) throw new Error('Copia solo el resultado que genera el juego.');
   const lines = text.trim().split(/\r?\n/);
   const header = /^la\s+palabra\s+del\s+d[ií]a\s+(?:#|n[º°]\s*)(\d+)\s+([1-6x])\s*\/\s*6\*?\s*$/iu;
   const match = header.exec(lines[0].trim());
@@ -105,7 +107,12 @@ export function parseResult(text, day) {
     .map((line) => line.trim().replace(/[\s\uFE0F\uFE0E]/gu, ''))
     .filter((line) => /^[🟩🟨⬜⬛🔲🔳🟦🟧]{5}$/u.test(line));
   const expectedRows = attempt === 'X' ? 6 : Number(attempt);
-  if (grid.length !== expectedRows) throw new Error('Incluye las ' + expectedRows + ' filas de casillas del resultado oficial.');
+  if (grid.length !== expectedRows) throw new Error('Copia con Compartir el resultado completo, incluidas las ' + expectedRows + ' filas de casillas.');
+  const solved = (line) => /^(🟩{5}|🟧{5})$/u.test(line);
+  const guesses = attempt === 'X' ? grid : grid.slice(0, -1);
+  if (guesses.some(solved) || (attempt !== 'X' && !solved(grid.at(-1)))) {
+    throw new Error('El tablero no coincide con los intentos indicados.');
+  }
   return attempt;
 }
 
@@ -232,9 +239,16 @@ export function compareFinal(a, b) {
     b.categories[6] - a.categories[6];
 }
 
-export function rankGroup(state, ids, month, closedThrough, openDay, final = false) {
-  const compare = final ? compareFinal : compareByAverage;
-  const rows = ids.map((id) => scorePlayer(state, id, month, closedThrough, openDay));
+export function rankGroup(state, ids, month, closedThrough, openDay, final = false, preview = null) {
+  const compare = preview
+    ? (a, b) => (a.previewOrder ?? Infinity) - (b.previewOrder ?? Infinity)
+    : final ? compareFinal : compareByAverage;
+  const rows = ids.map((id) => {
+    const row = scorePlayer(state, id, month, closedThrough, openDay);
+    if (!preview) return row;
+    const projected = preview[id];
+    return { ...row, average: projected?.average ?? null, previewOrder: projected?.order, counted: row.counted + Number(Boolean(projected?.hasPlayed)) };
+  });
   rows.sort((a, b) => compare(a, b) || collator.compare(playerById(state, a.id).name, playerById(state, b.id).name));
   let position = 0;
   return rows.map((row, index) => {
@@ -244,12 +258,12 @@ export function rankGroup(state, ids, month, closedThrough, openDay, final = fal
   });
 }
 
-function rankLeague(state, groups, month, closedThrough, openDay, final = false) {
+function rankLeague(state, groups, month, closedThrough, openDay, final = false, preview = null) {
   let earlierGroupSize = 0;
   return groups.map((ids) => {
     const offset = earlierGroupSize;
     earlierGroupSize += ids.length;
-    return rankGroup(state, ids, month, closedThrough, openDay, final).map((row) => ({
+    return rankGroup(state, ids, month, closedThrough, openDay, final, preview).map((row) => ({
       ...row,
       overallPosition: row.position === null ? null : offset + row.position
     }));
@@ -392,13 +406,15 @@ export function invalidateHistory(state) {
   historyCache.delete(state);
 }
 
-export function leagueMonth(state, month, day = state.clock.day, viewer = state.player) {
+export function leagueMonth(state, month, day = state.clock.day, viewer = state.player, { livePreview = false } = {}) {
   const entry = prepareHistory(state).get(month);
   if (!entry) return null;
   if (entry.ranked && day >= monthEnd(month)) return entry;
   const closedThrough = day < state.clock.day ? day : dateShift(day, -1);
-  const openDay = day === state.clock.day && canSeeRound(state, day, viewer) ? day : null;
+  const current = day === state.clock.day;
+  const openDay = current && (canSeeRound(state, day, viewer) || (livePreview && !state.players)) ? day : null;
+  const preview = current && livePreview && !openDay ? state.dailyPreview : null;
   const groups = entry.groups.map((ids) => ids.filter((id) => hasMembership(playerById(state, id), day)));
-  const ranked = rankLeague(state, groups, month, closedThrough, openDay);
+  const ranked = rankLeague(state, groups, month, closedThrough, openDay, false, preview);
   return { groups, ranked, medals: [], movements: [], departures: [], boundaryTies: [] };
 }

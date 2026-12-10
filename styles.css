@@ -32,10 +32,9 @@
 }
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html { scroll-padding: 20px; }
+html { scroll-padding: 20px; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   margin: 0;
-  min-width: 320px;
   font-family: var(--font);
   font-size: 16px;
   line-height: 1.5;
@@ -167,7 +166,7 @@ textarea::placeholder { color: #84917e; }
 .notice { display: flex; align-items: flex-start; gap: 10px; padding: 10px 13px; border: 1px solid #394a34; border-radius: 10px; color: #c6d6bd; background: #202a1e; font-size: .875rem; margin-bottom: 11px; }
 .notice .icon { color: var(--accent); width: 16px; height: 16px; margin-top: 3px; }
 .group-stack { display: grid; gap: 10px; }
-.group-card { overflow: clip; }
+.group-card { min-width: 0; overflow: clip; }
 .group-card summary {
   list-style: none;
   cursor: pointer;
@@ -185,7 +184,7 @@ textarea::placeholder { color: #84917e; }
 [data-group="4"] { --group-ink: var(--g4-ink); --group-fill: var(--g4-fill); --group-line: var(--g4-line); }
 .group-tag { display: inline-grid; place-items: center; min-width: 36px; min-height: 30px; padding: 3px 7px; font-size: .78rem; font-weight: 780; border: 1px solid var(--group-line); border-radius: 7px; background: var(--group-fill); color: var(--group-ink); }
 .group-name { font-weight: 710; font-size: .96rem; }
-.table-scroll { overflow-x: auto; }
+.table-scroll { max-width: 100%; min-width: 0; overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: .875rem; }
 thead { color: var(--muted); font-size: .77rem; }
 thead tr { background: var(--table-head); }
@@ -424,7 +423,9 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 }
 @media (max-width: 510px) {
   .header-inner, .page { width: calc(100% - 26px); }
-  .header-inner { gap: 9px; }
+  .header-inner { position: relative; gap: 9px; }
+  .account details { position: static; }
+  .account-menu { right: 0; }
   .brand { font-size: 1rem; gap: 7px; }
   .account { gap: 0; }
   .account summary { gap: 5px; padding-right: 6px; font-size: .79rem; }
@@ -493,7 +494,7 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 
 .session-highlight { color: #ffe6a3; background: #493410; font-weight: 740; border-radius: 4px; padding-inline: 4px; }
 :root[data-theme="light"] .session-highlight { color: #654200; background: #fff0c2; }
-.today-entry { display: grid; gap: 8px; margin-bottom: 14px; }
+.today-entry { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-bottom: 14px; }
 .today-period { display: flex; justify-content: center; margin-bottom: 8px; }
 .today-ranking-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: baseline; gap: 6px; margin-bottom: 8px; color: var(--muted); font-size: .82rem; font-variant-numeric: tabular-nums; }
 .today-ranking-heading h1 { margin: 0; color: var(--text); font-size: clamp(.98rem, 3.8vw, 1.18rem); letter-spacing: -.025em; }
@@ -503,6 +504,9 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .paste-notice { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: .9rem; }
 .paste-notice .button-icon { min-height: 32px; width: 32px; flex: none; font-size: 1.1rem; }
 .paste-form .form-actions { justify-content: flex-end; margin-top: 8px; }
+.paste-summary { display: block; min-width: 0; font-size: clamp(.94rem, 3.8vw, 1.12rem); font-weight: 720; line-height: 1.35; }
+.paste-summary:empty { display: none; }
+.paste-fallback { display: block; margin-top: 6px; }
 .personal-result { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 7px; padding: 7px 10px; }
 .personal-result h2 { font-size: .94rem; letter-spacing: 0; }
 .personal-attempt, .personal-position { font-size: var(--period-title-size); line-height: 1.15; font-variant-numeric: tabular-nums; }
@@ -535,4 +539,8 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 
 @media (max-width: 510px) {
   .medal-table :is(th, td):first-child { width: 25px; }
+}
+
+@media (max-width: 510px) and (pointer: coarse) {
+  input.field-input, select.field-input, textarea { font-size: 16px; }
 }
