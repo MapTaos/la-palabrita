@@ -1,10 +1,10 @@
 import {
   DEFAULT_PLAYER, DEMO_DAY, DEMO_TIME, FIRST_MONTH, GROUP_SIZES, LAST_DAY, MEDALS,
   addPlayer, archivePlayer, canSeeRound, changeDeparture, closeMonth, dateShift, dayLabel, departingPlayers,
-  firstMonth, firstMonthlyRecord, freshState, galiciaDay, gameNumber, invalidateHistory, leagueMonth, monthEnd, monthLabel,
+  firstMonth, firstMonthlyRecord, freshState, galiciaDay, gameNumber, invalidateHistory, isSummarizedDay, leagueMonth, monthEnd, monthLabel,
   monthShift, monthlyRecord, openRound, parseResult, playerById, readResult, readWord, rosterPlayers, sampleResult,
   saveResult, saveWord, validDay
-} from './league.mjs?v=20261210-3';
+} from './league.mjs?v=20261210-4';
 import { connectedMode, connectSupabase, inviteLeaguePlayer, queryHistory, queryLeague } from './supabase.mjs?v=20261210-2';
 
 const icons = {
@@ -36,7 +36,7 @@ const groupNumber = (groups, id) => groups.findIndex((group) => group.includes(i
 const capitalize = (value) => value[0].toUpperCase() + value.slice(1);
 const navItems = [
   ['hoy', 'Hoy', 'calendar'], ['mes', 'Mes', 'grid'], ['evolucion', 'Evolución', 'chart'],
-  ['medallas', 'Medallas', 'award'], ['admin', 'Admin', 'settings']
+  ['medallas', 'Medallas', 'award']
 ];
 const STORAGE = 'la-palabra-del-dia-liga-prototipo-v1';
 const THEME_STORAGE = 'la-palabra-del-dia-tema';
@@ -84,7 +84,7 @@ let playerAccessError = '';
 
 function route() {
   const value = location.hash.slice(1);
-  return value === 'ayuda' || navItems.some(([id]) => id === value) ? value : 'hoy';
+  return value === 'ayuda' || value === 'admin' || navItems.some(([id]) => id === value) ? value : 'hoy';
 }
 
 function persist() {
@@ -119,37 +119,29 @@ function playerName(id, name = nameOf(id)) {
 }
 
 function renderAccount() {
-  if (connectedMode) {
-    account.innerHTML = `
-      <details id="account-menu">
-        <summary aria-label="Cuenta de ${escape(nameOf(state.player))}">
-          ${avatar(state.player)} <span class="profile-name session-highlight">${escape(nameOf(state.player))}</span> ${icon('down')}
-        </summary>
-        <div class="account-menu">
-          <button class="account-item" type="button" data-sign-out>Cerrar sesión</button>
-        </div>
-      </details><button class="button button-icon theme-button" type="button" id="theme-button" data-theme-toggle></button>`;
-    updateThemeButton();
-    return;
-  }
-  const roster = leagueMonth(state, state.clock.day.slice(0, 7)).groups.flat();
-  const options = roster.sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'es'));
-  account.innerHTML = `
-    <span class="prototype-label">Modo de prueba</span>
-    <details id="account-menu">
-      <summary aria-label="Cambiar perfil de prueba, actual: ${escape(nameOf(state.player))}">
-        ${avatar(state.player)} <span class="profile-name session-highlight">${escape(nameOf(state.player))}</span> ${icon('down')}
-      </summary>
-      <div class="account-menu">
-        <p>Elige un perfil de prueba para ver la liga y registrar resultados como ese jugador.</p>
-        <div class="account-list">
-          ${options.map((id) => `<button class="account-item" type="button" data-profile="${id}"
-          aria-current="${id === state.player}">${playerName(id)}${id === state.player ? icon('check') : ''}</button>`).join('')}
-        </div>
-      </div>
-    </details>
+  const admin = !connectedMode || state.admin;
+  account.innerHTML = `${connectedMode ? '' : '<span class="prototype-label">Modo de prueba</span>'}
+    ${admin ? `<a class="button button-icon admin-link" href="#admin" aria-label="Admin" title="Administración"
+      ${current === 'admin' ? 'aria-current="page"' : ''}>${icon('settings')}</a>` : ''}
     <button class="button button-icon theme-button" type="button" id="theme-button" data-theme-toggle></button>`;
   updateThemeButton();
+}
+
+function accountMenu() {
+  const name = escape(nameOf(state.player));
+  const options = connectedMode ? '<button class="account-item" type="button" data-sign-out>Cerrar sesión</button>' : (() => {
+    const roster = leagueMonth(state, state.clock.day.slice(0, 7)).groups.flat()
+      .sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'es'));
+    return `<p>Elige un perfil de prueba para ver la liga y registrar resultados como ese jugador.</p>
+      <div class="account-list">${roster.map((id) => `<button class="account-item" type="button" data-profile="${id}"
+        aria-current="${id === state.player}">${playerName(id)}${id === state.player ? icon('check') : ''}</button>`).join('')}</div>`;
+  })();
+  return `<details class="dock-account" id="account-menu">
+    <summary aria-label="${connectedMode ? 'Cuenta de ' : 'Cambiar perfil de prueba, actual: '}${name}">
+      ${avatar(state.player)}<span class="profile-name session-highlight">${name}</span>
+    </summary>
+    <div class="account-menu">${options}</div>
+  </details>`;
 }
 
 function updateThemeButton() {
@@ -165,9 +157,8 @@ function updateThemeButton() {
 
 function renderNav() {
   navigation.hidden = false;
-  const items = connectedMode && !state.admin ? navItems.filter(([id]) => id !== 'admin') : navItems;
-  navigation.innerHTML = items.map(([id, label, symbol]) =>
-    `<a href="#${id}"${current === id ? ' aria-current="page"' : ''}>${icon(symbol)}<span>${label}</span></a>`).join('');
+  navigation.innerHTML = navItems.map(([id, label, symbol]) =>
+    `<a href="#${id}"${current === id ? ' aria-current="page"' : ''}>${icon(symbol)}<span>${label}</span></a>`).join('') + accountMenu();
 }
 
 function playerLink(id, name = nameOf(id)) {
@@ -192,18 +183,23 @@ function periodHeader(label, kind, previousDisabled, nextDisabled, placement = '
 }
 
 function tiles(word) {
-  return `<div class="tiles" aria-label="Palabra: ${escape(word)}">${Array.from(word,
+  return `<div class="tiles" role="img" aria-label="Palabra: ${escape(word)}">${Array.from(word,
     (char) => '<span class="tile" aria-hidden="true">' + escape(char) + '</span>').join('')}</div>`;
 }
 
 function pasteCard(day, membership, attempt) {
-  const canRegister = !attempt && membership && openRound(day, state.clock);
+  const summarized = isSummarizedDay(state, state.player, day);
+  const canRegister = !attempt && !summarized && membership && openRound(day, state.clock);
   const reason = attempt ? 'Ya has guardado tu resultado de hoy.' :
+    summarized ? 'Esta jornada ya está incluida en el resumen mensual.' :
     membership ? 'Puedes registrar tu partida durante la jornada activa.' :
     connectedMode ? 'Tu cuenta no está inscrita para esta jornada.' : 'Elige un perfil de jugador inscrito.';
   return `<section class="paste-card">
-    <button class="button button-primary paste-result-button" type="button" data-paste-result
+    <div class="play-actions">
+      <a class="button play-link" href="http://lapalabradeldia.com/" target="_blank" rel="noopener">Jugar</a>
+      <button class="button button-primary paste-result-button" type="button" data-paste-result
       aria-expanded="false" aria-controls="${canRegister ? 'result-form' : 'paste-notice'}"><span aria-hidden="true">📋</span> Pegar resultado</button>
+    </div>
     ${canRegister ? `<form class="panel paste-form" id="result-form" data-day="${day}" hidden>
       <output class="paste-summary" aria-live="polite"></output>
       <label class="paste-fallback" data-paste-fallback hidden>
@@ -223,8 +219,9 @@ function pasteCard(day, membership, attempt) {
   </section>`;
 }
 
-function personalResult(attempt, position, group, word) {
-  const score = attempt ? '<strong class="personal-attempt">' + attempt + '/6</strong>' : '<span class="muted">Falta</span>';
+function personalResult(attempt, position, group, word, summarized) {
+  const score = attempt ? '<strong class="personal-attempt">' + attempt + '/6</strong>'
+    : '<span class="muted">' + (summarized ? 'Incluido en el resumen mensual' : 'Falta') + '</span>';
   const separator = '<span class="personal-divider" aria-hidden="true">·</span>';
   const placement = position == null ? '' : separator + personalPlacement(position, group);
   const solution = word ? separator + tiles(word) : '';
@@ -279,7 +276,9 @@ function tableRows(rows, group, day, previous, zones) {
         ? state.dailyPreview?.[player]?.hasPlayed ?? !state.dailyPreview
         : Boolean(readResult(state, player, day)));
       const resultText = hasHiddenResult ? '<span class="result-hidden" aria-label="Resultado oculto">' + icon('lock') + '</span>' :
-        result ? '<span class="result-cell ' + (result === 'X' ? 'fail' : '') + '">' + result + '/6</span>' : '<span class="muted">Falta</span>';
+        result ? '<span class="result-cell ' + (result === 'X' ? 'fail' : '') + '">' + result + '/6</span>' :
+        isSummarizedDay(state, player, day) ? '<span class="muted summary-result" title="Incluido en el resumen mensual" aria-label="Incluido en el resumen mensual">Resumen</span>' :
+        '<span class="muted">Falta</span>';
       const changeText = change ? `<span class="movement ${change > 0 ? 'gain' : 'loss'}" aria-label="${change > 0 ? 'Sube' : 'Baja'} ${Math.abs(change)} puestos">${icon(change > 0 ? 'up' : 'down')}${Math.abs(change)}</span>` :
         '<span class="muted" aria-label="' + (comparable ? 'Sin cambios' : 'Sin comparación de puestos') + '">–</span>';
       specificCells = '<td>' + resultText + '</td><td class="points">' + averageLabel(row.average) + '</td><td>' + changeText + '</td>';
@@ -365,17 +364,21 @@ function todayView() {
   const today = day === state.clock.day;
   const data = leagueMonth(state, month, day, state.player, { livePreview: true });
   const previousDay = dateShift(day, -1);
-  const previous = month === previousDay.slice(0, 7) ? leagueMonth(state, month, previousDay) : null;
+  const previous = month === previousDay.slice(0, 7)
+    ? leagueMonth(state, month, previousDay, state.player, { livePreview: true }) : null;
   const see = canSeeRound(state, day);
   const group = data ? groupNumber(data.groups, state.player) : 0;
   const attempt = readResult(state, state.player, day);
   const ownPosition = attempt && see
     ? data?.ranked[group - 1]?.find(({ id }) => id === state.player)?.overallPosition
     : null;
-  const personal = personalResult(attempt, ownPosition, group, today ? null : readWord(state, day));
+  const personal = personalResult(attempt, ownPosition, group, today ? null : readWord(state, day), isSummarizedDay(state, state.player, day));
+  const rows = data?.ranked.flat() ?? [];
+  const hasSummary = rows.some(({ id }) => isSummarizedDay(state, id, day));
+  const partialRanking = rows.some(({ incompleteSummary }) => incompleteSummary);
   const canEnterWord = today && attempt && (!connectedMode || state.admin) && !state.words[day];
   const hasStandings = data?.groups.some((ids) => ids.length);
-  const zones = hasStandings && (see || state.dailyPreview || !connectedMode) ? monthlyZones(data, month, day) : null;
+  const zones = hasStandings && !partialRanking && (see || state.dailyPreview || !connectedMode) ? monthlyZones(data, month, day) : null;
   return `<div class="today-period">${calendarControls('day', day <= firstDailyDate(), today)}</div>
     <div class="today-entry">${personal}${today ? pasteCard(day, group, attempt) : ''}
       ${canEnterWord ? `<details class="panel info today-word-entry"><summary>Registrar la palabra</summary>${wordForm('today-word-form', day)}</details>` : ''}
@@ -386,6 +389,8 @@ function todayView() {
         <span aria-label="Partida ${gameNumber(day)}">#${gameNumber(day)}</span>
         <time datetime="${day}">${dateDisplay(day)}</time>
       </header>
+      ${hasSummary ? '<p class="daily-summary-note muted">Resumen · Incluido en el resumen mensual.</p>' : ''}
+      ${partialRanking ? '<p class="daily-summary-note muted">Los grupos sin desglose diario muestran el puesto a partir del cierre del resumen.</p>' : ''}
       ${hasStandings ? standings(data, day, previous, zones) : '<p class="panel empty">No hay clasificación diaria para esta fecha.</p>'}
     </section>`;
 }
@@ -800,11 +805,12 @@ function adminRoster() {
 
 function wordForm(id, day, word, limit) {
   const historical = id === 'past-word-form';
-  const dateField = historical ? `<label class="past-word-date"><span class="field-label">Fecha de la jornada</span>
-      <input class="field-input" type="date" name="wordDay" value="${day}" max="${limit}" required></label>` : '';
+  const dateField = historical ? `<div class="past-word-row"><label class="past-word-date"><span class="field-label">Fecha de la jornada</span>
+      <input class="field-input" type="date" name="wordDay" value="${day}" max="${limit}" required></label>
+      ${word ? tiles(word) : ''}</div>` : '';
   return `<form id="${id}" data-word-form data-day="${day}">
     ${dateField}
-    ${historical && word ? '<p class="card-desc">Palabra guardada · ' + escape(word) + '</p>' : `
+    ${historical && word ? '' : `
       <p class="field-label" id="${id}-instructions">Cinco letras, sin acentos ni espacios.</p>
       <div class="tiles">${Array.from({ length: 5 }, (_, index) => `<input type="text" class="tile letter-field" name="letter" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false"
         value="${escape(word?.[index] ?? '')}" placeholder="·" aria-label="Letra ${index + 1}" aria-describedby="${id}-instructions ${id}-error">`).join('')}</div>
@@ -957,7 +963,7 @@ document.addEventListener('click', async (event) => {
   const target = event.target.closest('button');
   const menu = document.getElementById('account-menu');
   if (menu?.open && !menu.contains(event.target)) menu.open = false;
-  const link = event.target.closest('.brand, .help-link, #navigation a');
+  const link = event.target.closest('.brand, .help-link, .admin-link, #navigation a');
   if (link && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
     event.preventDefault();
     if (state) jump(link.hash.slice(1));
@@ -1271,7 +1277,7 @@ main.addEventListener('submit', async (event) => {
         persist();
       }
       render();
-      message(day < state.clock.day ? 'Palabra guardada.' : 'Palabra guardada. Se publicará al comenzar la próxima jornada.');
+      if (day >= state.clock.day) message('Palabra guardada. Se publicará al comenzar la próxima jornada.');
     } else if (current === 'admin' && form.id === 'clock-form' && !connectedMode) {
       changeClock(form.elements.day.value);
     } else if (current === 'admin' && connectedMode && form.dataset.inviteMode) {

@@ -199,27 +199,47 @@ export function saveWord(state, day, raw) {
   state.words[day] = raw;
 }
 
-export function scorePlayer(state, id, month, closedThrough, openDay) {
+export function isSummarizedDay(state, id, day) {
+  const summary = state.monthlySummaries?.[day.slice(0, 7)]?.[id];
+  return Boolean(summary && day <= summary.through);
+}
+
+export function scorePlayer(state, id, month, closedThrough, openDay, through = openDay ?? closedThrough) {
   const categories = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, X: 0, 7: 0 };
   const player = playerById(state, id);
   const firstDeparture = player?.previousMemberships?.[0]?.leftOn;
+  const summary = state.monthlySummaries?.[month]?.[id];
+  const summaryAvailable = summary && summary.through <= through;
+  let incompleteSummary = false;
   let attemptSum = 0;
   let played = 0;
-  function add(category) {
-    categories[category]++;
-    attemptSum += ATTEMPT_VALUES[category];
-    if (category !== '7') played++;
+  function add(category, count = 1) {
+    categories[category] += count;
+    attemptSum += ATTEMPT_VALUES[category] * count;
+    if (category !== '7') played += count;
+  }
+  if (summaryAvailable) {
+    const attempts = ['1', '2', '3', '4', '5', '6', 'X'];
+    summary.categories.forEach((count, index) => add(attempts[index], count));
+    add('7', summary.absences);
   }
   for (let day = month + '-01'; day <= closedThrough; day = dateShift(day, 1)) {
-    if (firstDeparture && day > firstDeparture && !hasMembership(player, day)) continue;
-    add(readResult(state, id, day) ?? '7');
+    if (summary && day <= summary.through) {
+      if (!summaryAvailable) {
+        const attempt = readResult(state, id, day);
+        if (attempt) add(attempt);
+        else incompleteSummary = true;
+      }
+    } else if (!firstDeparture || day <= firstDeparture || hasMembership(player, day)) {
+      add(readResult(state, id, day) ?? '7');
+    }
   }
-  if (openDay) {
+  if (openDay && (!summary || openDay > summary.through)) {
     const attempt = readResult(state, id, openDay);
     if (attempt) add(attempt);
   }
   const counted = played + categories[7];
-  return { id, attemptSum, played, absences: categories[7], categories, counted, average: counted ? attemptSum / counted : null };
+  return { id, attemptSum, played, absences: categories[7], categories, counted, incompleteSummary, average: counted && !incompleteSummary ? attemptSum / counted : null };
 }
 
 function compareByAverage(a, b) {
@@ -239,17 +259,22 @@ export function compareFinal(a, b) {
     b.categories[6] - a.categories[6];
 }
 
-export function rankGroup(state, ids, month, closedThrough, openDay, final = false, preview = null) {
+export function rankGroup(state, ids, month, closedThrough, openDay, final = false, preview = null, through = openDay ?? closedThrough) {
   const compare = preview
     ? (a, b) => (a.previewOrder ?? Infinity) - (b.previewOrder ?? Infinity)
     : final ? compareFinal : compareByAverage;
   const rows = ids.map((id) => {
-    const row = scorePlayer(state, id, month, closedThrough, openDay);
+    const row = scorePlayer(state, id, month, closedThrough, openDay, through);
     if (!preview) return row;
     const projected = preview[id];
-    return { ...row, average: projected?.average ?? null, previewOrder: projected?.order, counted: row.counted + Number(Boolean(projected?.hasPlayed)) };
+    const counted = row.counted + Number(Boolean(projected?.hasPlayed) && !isSummarizedDay(state, id, through));
+    return { ...row, average: projected?.average ?? null, previewOrder: projected?.order, counted };
   });
-  rows.sort((a, b) => compare(a, b) || collator.compare(playerById(state, a.id).name, playerById(state, b.id).name));
+  const byName = (a, b) => collator.compare(playerById(state, a.id).name, playerById(state, b.id).name);
+  if (rows.some((row) => row.incompleteSummary)) {
+    return rows.sort(byName).map((row) => ({ ...row, position: null }));
+  }
+  rows.sort((a, b) => compare(a, b) || byName(a, b));
   let position = 0;
   return rows.map((row, index) => {
     if (!row.counted) return { ...row, position: null };
@@ -258,12 +283,12 @@ export function rankGroup(state, ids, month, closedThrough, openDay, final = fal
   });
 }
 
-function rankLeague(state, groups, month, closedThrough, openDay, final = false, preview = null) {
+function rankLeague(state, groups, month, closedThrough, openDay, final = false, preview = null, through = openDay ?? closedThrough) {
   let earlierGroupSize = 0;
   return groups.map((ids) => {
     const offset = earlierGroupSize;
     earlierGroupSize += ids.length;
-    return rankGroup(state, ids, month, closedThrough, openDay, final, preview).map((row) => ({
+    return rankGroup(state, ids, month, closedThrough, openDay, final, preview, through).map((row) => ({
       ...row,
       overallPosition: row.position === null ? null : offset + row.position
     }));
@@ -414,7 +439,8 @@ export function leagueMonth(state, month, day = state.clock.day, viewer = state.
   const current = day === state.clock.day;
   const openDay = current && (canSeeRound(state, day, viewer) || (livePreview && !state.players)) ? day : null;
   const preview = current && livePreview && !openDay ? state.dailyPreview : null;
-  const groups = entry.groups.map((ids) => ids.filter((id) => hasMembership(playerById(state, id), day)));
-  const ranked = rankLeague(state, groups, month, closedThrough, openDay, false, preview);
+  const groups = entry.groups.map((ids) => ids.filter((id) => hasMembership(playerById(state, id), day)
+    || (livePreview && !current && isSummarizedDay(state, id, day))));
+  const ranked = rankLeague(state, groups, month, closedThrough, openDay, false, preview, day);
   return { groups, ranked, medals: [], movements: [], departures: [], boundaryTies: [] };
 }
