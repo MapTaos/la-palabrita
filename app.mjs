@@ -21,6 +21,8 @@ const icons = {
   up: '<path d="m6 15 6-6 6 6"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',
+  user: '<circle cx="12" cy="8" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/>',
+  warning: '<path d="M10.3 4.1a2 2 0 0 1 3.4 0l8 13.7a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3z"/><path d="M12 9v4.5m0 3.1v.2"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="m9 3-.5 3-2.5 1.5L3 6.8l-1 2 2 2.2v2l-2 2.2 1 2 3-.7L8.5 18l.5 3h6l.5-3 2.5-1.5 3 .7 1-2-2-2.2v-2l2-2.2-1-2-3 .7L15.5 6 15 3z"/>'
 };
 
@@ -120,9 +122,13 @@ function playerName(id, name = nameOf(id)) {
 
 function renderAccount() {
   const admin = !connectedMode || state.admin;
+  const previous = dateShift(state.clock.day, -1);
+  const missingWord = admin && !readWord(state, previous, state.clock.day);
+  const alertLabel = missingWord ? ' · Falta la palabra de ayer' : '';
   account.innerHTML = `${connectedMode ? '' : '<span class="prototype-label">Modo de prueba</span>'}
-    ${admin ? `<a class="button button-icon admin-link" href="#admin" aria-label="Admin" title="Administración"
-      ${current === 'admin' ? 'aria-current="page"' : ''}>${icon('settings')}</a>` : ''}
+    ${admin ? `<a class="button button-icon admin-link" href="#admin" aria-label="Admin${alertLabel}" title="Administración${alertLabel}"
+      ${current === 'admin' ? 'aria-current="page"' : ''}>${icon('settings')}
+      ${missingWord ? '<span class="admin-word-alert" aria-hidden="true">' + icon('warning') + '</span>' : ''}</a>` : ''}
     <button class="button button-icon theme-button" type="button" id="theme-button" data-theme-toggle></button>`;
   updateThemeButton();
 }
@@ -138,7 +144,7 @@ function accountMenu() {
   })();
   return `<details class="dock-account" id="account-menu">
     <summary aria-label="${connectedMode ? 'Cuenta de ' : 'Cambiar perfil de prueba, actual: '}${name}">
-      ${avatar(state.player)}<span class="profile-name session-highlight">${name}</span>
+      ${icon('user')}
     </summary>
     <div class="account-menu">${options}</div>
   </details>`;
@@ -785,16 +791,16 @@ function adminRoster() {
     <p class="form-error roster-error" id="roster-error" role="alert" hidden></p>
     <div class="table-scroll wide-scroll" tabindex="0" aria-label="Desplazar listado de jugadores">
       <table class="wide-table roster-table" aria-label="Jugadores activos e inactivos">
-        <thead><tr><th class="sticky-player" scope="col">Jugador</th><th scope="col">Estado</th><th scope="col">Grupo</th>
+        <thead><tr><th class="roster-number" scope="col" aria-label="Número de fila">#</th><th class="sticky-player" scope="col">Jugador</th><th scope="col">Estado</th><th scope="col">Grupo</th>
           <th scope="col">Alta</th><th scope="col">Baja</th>${connectedMode ? '<th scope="col">Acceso</th>' : ''}<th scope="col">Acción</th></tr></thead>
-        <tbody>${players.map(({ id, joinedOn, leftOn }) => {
+        <tbody>${players.map(({ id, joinedOn, leftOn }, index) => {
           const started = joinedOn <= day;
           const active = started && (!leftOn || leftOn >= day);
           const group = groupNumber(groups, id);
           const status = active ? leftOn ? 'Baja programada' : 'Activo' : started ? 'Inactivo' : 'Alta futura';
           const action = active ? `<button class="button button-small" type="button" data-departure="${id}" data-cancel="${Boolean(leftOn)}"
             aria-label="${leftOn ? 'Anular baja de' : 'Dar de baja a'} ${escape(nameOf(id))}">${leftOn ? 'Anular baja' : 'Dar de baja'}</button>` : '—';
-          return `<tr${id === state.player ? ' class="is-self"' : ''}><th class="sticky-player" scope="row">${playerLink(id)}</th>
+          return `<tr${id === state.player ? ' class="is-self"' : ''}><td class="roster-number">${index + 1}</td><th class="sticky-player" scope="row">${playerLink(id)}</th>
             <td><span class="pill ${active && !leftOn ? 'pill-live' : status === 'Inactivo' ? 'pill-inactive' : ''}">${status}</span></td><td>${group ? tag(group) : '—'}</td>
             <td>${dateDisplay(joinedOn)}</td><td>${leftOn ? dateDisplay(leftOn) : '—'}</td>${connectedMode ? invitationCell(id) : ''}<td>${action}</td></tr>`;
         }).join('')}</tbody>

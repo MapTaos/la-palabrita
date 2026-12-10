@@ -4,6 +4,8 @@
   --surface: #171b17;
   --surface-raised: #1d221d;
   --line: #303830;
+  --button-line: #6d7b68;
+  --button-line-hover: #879a81;
   --line-soft: #282f28;
   --text: #f1f3ec;
   --muted: #a6b0a4;
@@ -102,7 +104,7 @@ small { font-size: .81rem; }
   align-items: center;
   justify-content: center;
   gap: 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--button-line);
   border-radius: 9px;
   background: #202620;
   color: var(--text);
@@ -114,12 +116,12 @@ small { font-size: .81rem; }
   transition: background .14s, border-color .14s;
 }
 summary::-webkit-details-marker { display: none; }
-.button:hover:not(:disabled) { background: #2a3528; border-color: #4a5d43; }
+.button:hover:not(:disabled) { background: #2a3528; border-color: var(--button-line-hover); }
 .button:disabled { opacity: .42; }
 .button .icon { width: 16px; height: 16px; }
 .button-primary { transition: none; color: #182312; background: var(--accent); border-color: var(--accent); }
 .button-primary:hover:not(:disabled) { color: #14200e; background: var(--accent-strong); border-color: var(--accent-strong); }
-.button-text { background: transparent; border-color: transparent; color: var(--muted); }
+.button-text { background: transparent; color: var(--muted); }
 .button-icon { width: 39px; padding-inline: 0; }
 .button-small { min-height: 33px; font-size: .81rem; padding: 6px 10px; }
 .panel { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
@@ -272,16 +274,19 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
   box-shadow: 0 10px 36px #0009;
   backdrop-filter: blur(15px);
 }
-.dock > a, .dock-account summary { min-height: 51px; color: #bcc5b9; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 3px; border-radius: 10px; font-size: .75rem; font-weight: 640; }
+.dock > a, .dock-account summary { min-height: 51px; color: #bcc5b9; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 3px; border: 1px solid var(--button-line); border-radius: 10px; font-size: .75rem; font-weight: 640; }
 .dock > a:hover, .dock-account summary:hover { background: #2b352a; color: var(--text); }
 .dock > a[aria-current="page"], .dock-account[open] summary { background: #303e28; color: var(--accent); }
 .dock .icon { width: 18px; height: 18px; }
 .dock-account { min-width: 0; }
 .dock-account summary { cursor: pointer; min-width: 0; padding-inline: 3px; }
-.dock-account summary .avatar { width: 19px; height: 19px; font-size: .56rem; }
-.dock-account .profile-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dock-account summary > .icon { width: 22px; height: 22px; }
 .dock-account .account-menu { inset: auto 0 calc(100% + 8px) auto; }
+.admin-link { position: relative; }
 .admin-link[aria-current="page"] { color: var(--accent); }
+.admin-word-alert { position: absolute; top: -4px; right: -4px; color: #4d3400; pointer-events: none; }
+.admin-word-alert .icon { width: 16px; height: 16px; }
+.admin-word-alert .icon path:first-child { fill: #ffda54; }
 .toast { position: fixed; bottom: max(87px, calc(env(safe-area-inset-bottom) + 73px)); right: max(20px, calc((100% - 1080px) / 2)); z-index: 7; max-width: min(410px, calc(100% - 40px)); padding: 11px 15px; border: 1px solid #5e7c50; border-radius: 10px; background: #263b22; box-shadow: 0 8px 30px #0007; color: #e0f5d9; }
 /* Standings zones and horizontally scrollable history. */
 
@@ -369,7 +374,22 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 }
 
 .roster-error { padding: 0 20px 12px; }
+.roster-table { --roster-number-width: 34px; }
 .roster-table td { white-space: nowrap; }
+.roster-table .sticky-player { left: var(--roster-number-width); }
+.roster-table .roster-number {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  width: var(--roster-number-width);
+  min-width: var(--roster-number-width);
+  padding-inline: 5px;
+  background: var(--surface);
+  color: var(--muted);
+}
+.roster-table thead .roster-number { z-index: 2; background: var(--table-head); }
+.roster-table tr:hover .roster-number { background: var(--row-hover); }
+.roster-table tr.is-self .roster-number { background: var(--row-self); }
 .roster-table :is(th, td) { padding-block: 2px; font-size: .79rem; }
 .roster-table .group-tag, .roster-table .button-small { min-height: 24px; padding-block: 1px; }
 .roster-table .player-link .avatar { width: 20px; height: 20px; }
@@ -383,6 +403,7 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
   color-scheme: light;
   --bg: #f2f6ef; --surface: #fff; --surface-raised: #edf2eb;
   --line: #c5d0c1; --line-soft: #dce4d8; --text: #192419;
+  --button-line: #7a8a74; --button-line-hover: #60755a;
   --muted: #51624e; --subtle: #61705e; --accent: #285e22;
   --accent-strong: #214d1b; --accent-bg: #e1efd9; --danger: #a52929;
   --session-name: #006d82; --table-head: #edf3eb; --row-hover: #f1f6ef; --row-self: #e9f7f9;
@@ -401,9 +422,10 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 :root[data-theme="light"] :is(.dock > a, .dock-account summary) { color: var(--muted); }
 :root[data-theme="light"] :is(.dock > a:hover, .dock > a[aria-current="page"], .dock-account summary:hover, .dock-account[open] summary, .group-card summary:not(.standings-group-heading):hover) { background: var(--accent-bg); color: var(--accent); }
 :root[data-theme="light"] .brand-mark { background: #e3eedf; border-color: var(--g1-line); }
-:root[data-theme="light"] :is(.button:not(.button-primary), textarea, .field-input) { background: #f6f9f4; border-color: var(--line); }
-:root[data-theme="light"] .button:hover:not(:disabled, .button-primary) { background: var(--accent-bg); border-color: var(--g1-line); }
-:root[data-theme="light"] .button-text { background: transparent; border-color: transparent; }
+:root[data-theme="light"] :is(.button:not(.button-primary), textarea, .field-input) { background: #f6f9f4; }
+:root[data-theme="light"] :is(textarea, .field-input) { border-color: var(--line); }
+:root[data-theme="light"] .button:hover:not(:disabled, .button-primary) { background: var(--accent-bg); border-color: var(--button-line-hover); }
+:root[data-theme="light"] .button.button-text:not(.button-primary):not(:hover) { background: transparent; }
 :root[data-theme="light"] .button-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 :root[data-theme="light"] .button-primary:hover:not(:disabled) { background: var(--accent-strong); color: #fff; }
 :root[data-theme="light"] :is(.pill, .result-cell, .notice, .toast, .pill-live) { background: var(--accent-bg); border-color: var(--g1-line); color: var(--accent-strong); }
