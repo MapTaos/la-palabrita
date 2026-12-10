@@ -348,6 +348,23 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .roster-form label { width: min(100%, 300px); }
 .roster-form .field-input { width: 100%; }
 .roster-form .form-error { flex-basis: 100%; }
+.onboarding-panel { display: grid; gap: 7px; padding: 0 14px 14px; }
+.onboarding-option { border: 1px solid var(--line); border-radius: 9px; background: var(--surface-raised); }
+.onboarding-option summary { display: flex; justify-content: space-between; align-items: center; gap: 7px; cursor: pointer; padding: 10px 12px; font-size: .9rem; font-weight: 720; }
+.onboarding-option summary .icon { width: 16px; height: 16px; flex: none; color: var(--muted); }
+.onboarding-option[open] summary .icon { transform: rotate(180deg); }
+.onboarding-option .roster-form { gap: 8px; padding: 2px 12px 12px; }
+.onboarding-empty { padding: 0 12px 12px; }
+.invite-status { min-width: 140px; }
+.invitation-list { padding: 0 12px 8px; margin: 0; list-style: none; }
+.invitation-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); font-size: .85rem; }
+.invitation-list li > div { min-width: 0; overflow-wrap: anywhere; }
+.invitation-list small { display: block; color: var(--muted); }
+.invitation-list .button { flex: none; }
+@media (max-width: 510px) {
+  .onboarding-option .roster-form label, .onboarding-option .roster-form .button-primary { width: 100%; }
+}
+
 .roster-error { padding: 0 20px 12px; }
 .roster-table td { white-space: nowrap; }
 .roster-table :is(th, td) { padding-block: 2px; font-size: .79rem; }

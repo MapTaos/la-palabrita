@@ -29,3 +29,12 @@ export async function queryHistory(client) {
   }
   return error ? null : data;
 }
+
+export async function inviteLeaguePlayer(client, input) {
+  const { data, error } = await client.functions.invoke('invitar-jugador', { body: input });
+  if (error) {
+    const payload = await error.context?.json?.().catch(() => null);
+    throw new Error(payload?.message ?? 'No se pudo enviar la invitación. Comprueba el estado de la ficha e inténtalo de nuevo.');
+  }
+  return data;
+}

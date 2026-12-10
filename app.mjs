@@ -4,8 +4,8 @@ import {
   firstMonth, firstMonthlyRecord, freshState, galiciaDay, gameNumber, invalidateHistory, leagueMonth, monthEnd, monthLabel,
   monthShift, monthlyRecord, openRound, parseResult, playerById, readResult, readWord, rosterPlayers, sampleResult,
   saveResult, saveWord, validDay
-} from './league.mjs?v=20261210-1';
-import { connectedMode, connectSupabase, queryHistory, queryLeague } from './supabase.mjs?v=20261209';
+} from './league.mjs?v=20261210-2';
+import { connectedMode, connectSupabase, inviteLeaguePlayer, queryHistory, queryLeague } from './supabase.mjs?v=20261210-2';
 
 const icons = {
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
@@ -78,6 +78,8 @@ let session;
 let passwordSetup = /(?:^|[#&])type=(?:invite|recovery)(?:&|$)/.test(location.hash);
 let working = false;
 let pastWordDay = null;
+let playerAccess = null;
+let playerAccessError = '';
 
 function route() {
   const value = location.hash.slice(1);
@@ -696,24 +698,83 @@ function evolutionView() {
     ${evolutionTable(months, snapshots, now)}`;
 }
 
+const accessLabels = {
+  none: 'Sin invitación', pending: 'Invitación pendiente', sending: 'Enviando', failed: 'Envío pendiente', ready: 'Acceso configurado'
+};
+
+function pendingInvitations() {
+  const day = state.clock.day;
+  const roster = rosterPlayers(state).filter(({ id, joinedOn, leftOn }) => {
+    const access = playerAccess.players[id];
+    return joinedOn <= day && (!leftOn || leftOn >= day) && access?.email &&
+      ['sending', 'pending', 'failed'].includes(access.status);
+  }).sort((a, b) => a.name.localeCompare(b.name, 'es'));
+  if (!roster.length) return '';
+  return `<details class="onboarding-option" id="onboarding-pending" ${accordions.get('onboarding-pending') ? 'open' : ''}>
+    <summary>Invitaciones pendientes${icon('down')}</summary>
+    <ul class="invitation-list">${roster.map(({ id }) => {
+      const { email, status } = playerAccess.players[id];
+      return `<li><div>${playerName(id)}<small>${escape(email)} · ${accessLabels[status]}</small></div>
+        <button class="button button-small" type="button" data-resend-invite="${id}" aria-label="Reenviar invitación a ${escape(nameOf(id))}" ${status === 'sending' ? 'disabled' : ''}>Reenviar</button></li>`;
+    }).join('')}</ul>
+  </details>`;
+}
+
+function onboardingForms() {
+  if (playerAccessError) return `<div class="onboarding-panel">
+    <p class="form-error" role="alert">${escape(playerAccessError)}</p>
+    <button class="button button-small" type="button" data-load-access>Volver a intentar</button>
+  </div>`;
+  if (!playerAccess) return '<p class="onboarding-panel muted" role="status">Cargando las invitaciones…</p>';
+
+  const emailField = '<label><span class="field-label">Correo electrónico</span><input class="field-input" type="email" name="email" inputmode="email" autocomplete="off" maxlength="254" required></label>';
+  const footer = '<button class="button button-primary" type="submit">Enviar invitación</button><p class="form-error" role="alert" hidden></p>';
+  const options = playerAccess.history.map(({ id, name }) => '<option value="' + id + '">' + escape(name) + '</option>').join('');
+  return `<div class="onboarding-panel">
+    <details class="onboarding-option" id="onboarding-new" ${accordions.get('onboarding-new') ? 'open' : ''}>
+      <summary>Alta de nuevo jugador${icon('down')}</summary>
+      <form class="roster-form" data-invite-mode="new">
+        <label><span class="field-label">Nombre del jugador</span><input class="field-input" name="playerName" type="text" maxlength="60" required></label>
+        ${emailField}${footer}
+      </form>
+    </details>
+    <details class="onboarding-option" id="onboarding-history" ${accordions.get('onboarding-history') ? 'open' : ''}>
+      <summary>Activar jugador del histórico${icon('down')}</summary>
+      ${options ? `<form class="roster-form" data-invite-mode="history">
+        <label><span class="field-label">Jugador del histórico</span><select class="field-input" name="historyPlayer" required>
+          <option value="">Selecciona un jugador</option>${options}
+        </select></label>
+        ${emailField}${footer}
+      </form>` : '<p class="muted onboarding-empty">No hay jugadores del histórico pendientes de activar.</p>'}
+    </details>
+    ${pendingInvitations()}
+  </div>`;
+}
+
+function invitationCell(id) {
+  const access = playerAccess?.players[id];
+  const status = accessLabels[access?.status ?? 'none'] ?? '—';
+  return `<td class="invite-status">${playerAccess ? status : '—'}</td>`;
+}
+
 function adminRoster() {
   const day = state.clock.day;
   const { groups } = leagueMonth(state, day.slice(0, 7));
   const players = rosterPlayers(state).sort((a, b) => a.name.localeCompare(b.name, 'es'));
-  return `<section class="section panel" aria-labelledby="roster-title">
-    <div class="table-panel-heading"><div><h2 id="roster-title">Jugadores</h2>
+  return `<section class="section panel" id="admin-roster" aria-labelledby="roster-title">
+    <div class="table-panel-heading"><div><h2 id="roster-title" tabindex="-1">Jugadores</h2>
       <p class="muted">Las altas empiezan en G4. Las bajas se hacen efectivas al cerrar el mes y conservan el histórico.</p></div></div>
-    <form id="new-player-form" class="roster-form">
+    ${connectedMode ? onboardingForms() : `<form id="new-player-form" class="roster-form">
       <label><span class="field-label">Nombre del nuevo jugador</span>
         <input class="field-input" name="playerName" type="text" maxlength="60" required></label>
       <button class="button button-primary" type="submit">Crear jugador</button>
       <p class="form-error" role="alert" hidden></p>
-    </form>
+    </form>`}
     <p class="form-error roster-error" id="roster-error" role="alert" hidden></p>
     <div class="table-scroll wide-scroll" tabindex="0" aria-label="Desplazar listado de jugadores">
       <table class="wide-table roster-table" aria-label="Jugadores activos e inactivos">
         <thead><tr><th class="sticky-player" scope="col">Jugador</th><th scope="col">Estado</th><th scope="col">Grupo</th>
-          <th scope="col">Alta</th><th scope="col">Baja</th><th scope="col">Acción</th></tr></thead>
+          <th scope="col">Alta</th><th scope="col">Baja</th>${connectedMode ? '<th scope="col">Acceso</th>' : ''}<th scope="col">Acción</th></tr></thead>
         <tbody>${players.map(({ id, joinedOn, leftOn }) => {
           const started = joinedOn <= day;
           const active = started && (!leftOn || leftOn >= day);
@@ -723,7 +784,7 @@ function adminRoster() {
             aria-label="${leftOn ? 'Anular baja de' : 'Dar de baja a'} ${escape(nameOf(id))}">${leftOn ? 'Anular baja' : 'Dar de baja'}</button>` : '—';
           return `<tr${id === state.player ? ' class="is-self"' : ''}><th class="sticky-player" scope="row">${playerLink(id)}</th>
             <td><span class="pill ${active && !leftOn ? 'pill-live' : status === 'Inactivo' ? 'pill-inactive' : ''}">${status}</span></td><td>${group ? tag(group) : '—'}</td>
-            <td>${dateDisplay(joinedOn)}</td><td>${leftOn ? dateDisplay(leftOn) : '—'}</td><td>${action}</td></tr>`;
+            <td>${dateDisplay(joinedOn)}</td><td>${leftOn ? dateDisplay(leftOn) : '—'}</td>${connectedMode ? invitationCell(id) : ''}<td>${action}</td></tr>`;
         }).join('')}</tbody>
       </table>
     </div>
@@ -824,6 +885,7 @@ function restoreNavigation(entry, top = true) {
   }
   render({ top });
   if (top && current === 'hoy') void refreshSnapshot();
+  if (current === 'admin' && connectedMode && state.admin) void refreshPlayerAccess();
 }
 
 function render({ top = false, focus } = {}) {
@@ -852,6 +914,7 @@ function jump(view, recordSameView = false) {
   }
   render({ top: true });
   if (current === 'hoy') void refreshSnapshot();
+  if (current === 'admin' && connectedMode && state.admin) void refreshPlayerAccess();
 }
 
 function changeClock(day) {
@@ -957,6 +1020,22 @@ document.addEventListener('click', async (event) => {
   } else if (target.hasAttribute('data-clear-players')) {
     selectedPlayers.clear();
     render({ focus: '[data-clear-players]' });
+  } else if (target.hasAttribute('data-load-access') && current === 'admin') {
+    if (working) return;
+    target.blur();
+    await refreshPlayerAccess();
+  } else if (target.dataset.resendInvite && current === 'admin') {
+    if (working) return;
+    target.disabled = true;
+    working = true;
+    try {
+      await submitInvitation({ mode: 'resend', playerId: target.dataset.resendInvite });
+    } catch (error) {
+      message(error.message);
+    } finally {
+      working = false;
+      target.disabled = false;
+    }
   } else if (departure && current === 'admin') {
     if (working) return;
     target.disabled = true;
@@ -993,7 +1072,10 @@ document.addEventListener('click', async (event) => {
 });
 
 main.addEventListener('change', (event) => {
-  if (event.target.name === 'wordDay' && validDay(event.target.value, true) && event.target.value < state.clock.day) {
+  if (event.target.name === 'historyPlayer' && playerAccess) {
+    const player = playerAccess.history.find(({ id }) => id === Number(event.target.value));
+    event.target.form.elements.email.value = playerAccess.players[player?.playerId]?.email ?? '';
+  } else if (event.target.name === 'wordDay' && validDay(event.target.value, true) && event.target.value < state.clock.day) {
     pastWordDay = event.target.value;
     render({ focus: '#past-word-form [name="wordDay"]' });
   } else if (event.target.id === 'filter-group') {
@@ -1004,7 +1086,7 @@ main.addEventListener('change', (event) => {
 
 main.addEventListener('toggle', (event) => {
   if (!event.target.isConnected) return;
-  if (event.target.id === 'categories') accordions.set('categories', event.target.open);
+  if (['categories', 'onboarding-new', 'onboarding-history', 'onboarding-pending'].includes(event.target.id)) accordions.set(event.target.id, event.target.open);
   const group = Number(event.target.dataset.groupDetails);
   if (!group) return;
   const expanded = accordions.get(current);
@@ -1155,14 +1237,16 @@ main.addEventListener('submit', async (event) => {
       message(day < state.clock.day ? 'Palabra guardada.' : 'Palabra guardada. Se publicará al comenzar la próxima jornada.');
     } else if (current === 'admin' && form.id === 'clock-form' && !connectedMode) {
       changeClock(form.elements.day.value);
-    } else if (current === 'admin' && form.id === 'new-player-form') {
+    } else if (current === 'admin' && connectedMode && form.dataset.inviteMode) {
+      const mode = form.dataset.inviteMode;
+      const player = mode === 'new'
+        ? { name: form.elements.playerName.value }
+        : { historyId: Number(form.elements.historyPlayer.value) };
+      await submitInvitation({ mode, email: form.elements.email.value, ...player });
+    } else if (current === 'admin' && !connectedMode && form.id === 'new-player-form') {
       const name = form.elements.playerName.value.trim().replace(/\s+/gu, ' ');
-      if (connectedMode) {
-        replaceSnapshot(await queryLeague(supabase, 'add_player', { p_name: name }));
-      } else {
-        addPlayer(state, name);
-        persist();
-      }
+      addPlayer(state, name);
+      persist();
       render({ focus: '#new-player-form input' });
       message(name + ' se ha incorporado al grupo 4.');
     }
@@ -1248,6 +1332,8 @@ function replaceSnapshot(snapshot, archive = state?.archive ?? null) {
   if (changedPlayer) {
     selectedPlayers = new Set([state.player]);
     filterGroup = null;
+    playerAccess = null;
+    playerAccessError = '';
     accordions.clear();
   }
 }
@@ -1267,6 +1353,8 @@ async function startConnection() {
         if (event === 'PASSWORD_RECOVERY') passwordSetup = true;
         if (event === 'SIGNED_OUT') {
           state = null;
+          playerAccess = null;
+          playerAccessError = '';
           passwordSetup = false;
           renderAccess();
         }
@@ -1303,8 +1391,47 @@ async function submitAccount(form) {
   await startConnection();
 }
 
+async function refreshPlayerAccess() {
+  const owner = session?.user.id;
+  try {
+    const access = await queryLeague(supabase, 'player_access');
+    if (!access || !Array.isArray(access.history) || !access.players) throw new Error('Invalid access list');
+    if (session?.user.id !== owner) return;
+    playerAccess = access;
+    playerAccessError = '';
+  } catch {
+    if (session?.user.id !== owner) return;
+    playerAccessError = 'No se pudieron cargar las invitaciones. Comprueba que está aplicado el SQL de altas.';
+  }
+  if (current === 'admin') {
+    const roster = document.getElementById('admin-roster');
+    if (roster && !roster.querySelector(':focus')) roster.outerHTML = adminRoster();
+  }
+}
+
+async function submitInvitation(input) {
+  const owner = session?.user.id;
+  const result = await inviteLeaguePlayer(supabase, input);
+  if (!owner || session?.user.id !== owner) return;
+  const [snapshot, archive] = await Promise.allSettled([queryLeague(supabase), queryHistory(supabase)]);
+  if (session?.user.id !== owner) return;
+  if (snapshot.status === 'fulfilled') {
+    replaceSnapshot(snapshot.value, archive.status === 'fulfilled' ? archive.value ?? state.archive : state.archive);
+  }
+  await refreshPlayerAccess();
+  if (session?.user.id !== owner) return;
+  const messages = {
+    sent: 'Invitación enviada.',
+    pending: 'La invitación está pendiente. Puedes reenviarla desde la ficha.',
+    sending: 'Ya hay un envío en curso para este jugador.',
+    ready: 'El jugador ya tiene acceso con su cuenta.',
+  };
+  if (current === 'admin') render({ focus: '#roster-title' });
+  message(result.message ?? messages[result.status] ?? 'Revisa el estado de la ficha.');
+}
+
 async function refreshSnapshot() {
-  const pasteOpen = () => main.querySelector(':is(#result-form, #paste-notice):not([hidden])');
+  const pasteOpen = () => main.querySelector(':is(#result-form, #paste-notice):not([hidden]), [data-invite-mode]:focus-within');
   if (!connectedMode || document.hidden || !state || !session || working || pasteOpen()) return;
   const previous = state;
   try {

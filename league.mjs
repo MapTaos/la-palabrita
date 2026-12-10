@@ -141,9 +141,17 @@ function sampleAttempt(player, day) {
   return '1';
 }
 
+function memberships(player) {
+  return [...(player.previousMemberships ?? []), player];
+}
+
+function hasMembership(player, day) {
+  return memberships(player).some(({ joinedOn, leftOn }) => day >= joinedOn && (!leftOn || day <= leftOn));
+}
+
 export function readResult(state, id, day) {
   const player = playerById(state, id);
-  if (!player || day < player.joinedOn || (player.leftOn && day > player.leftOn)) return undefined;
+  if (!player || !hasMembership(player, day)) return undefined;
   const stored = state.results[day]?.[id];
   return stored ?? (!state.players && SAMPLE_PLAYERS[id] ? sampleAttempt(player, day) : undefined);
 }
@@ -186,6 +194,8 @@ export function saveWord(state, day, raw) {
 
 export function scorePlayer(state, id, month, closedThrough, openDay) {
   const categories = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, X: 0, 7: 0 };
+  const player = playerById(state, id);
+  const firstDeparture = player?.previousMemberships?.[0]?.leftOn;
   let attemptSum = 0;
   let played = 0;
   function add(category) {
@@ -194,6 +204,7 @@ export function scorePlayer(state, id, month, closedThrough, openDay) {
     if (category !== '7') played++;
   }
   for (let day = month + '-01'; day <= closedThrough; day = dateShift(day, 1)) {
+    if (firstDeparture && day > firstDeparture && !hasMembership(player, day)) continue;
     add(readResult(state, id, day) ?? '7');
   }
   if (openDay) {
@@ -256,7 +267,11 @@ function initialGroups(state) {
 }
 
 export function departingPlayers(state, month) {
-  return rosterPlayers(state).filter((player) => player.leftOn?.startsWith(month)).map(({ id }) => id);
+  const end = monthEnd(month);
+  return rosterPlayers(state).filter((player) => {
+    const membership = memberships(player).findLast(({ joinedOn }) => joinedOn <= end);
+    return membership?.leftOn?.startsWith(month);
+  }).map(({ id }) => id);
 }
 
 export function closeMonth(ranked, leaving = [], joining = []) {
@@ -306,7 +321,7 @@ const historyCache = new WeakMap();
 export function firstMonth(state) {
   if (!state.players) return FIRST_MONTH;
   return rosterPlayers(state).reduce((first, player) => {
-    const month = player.joinedOn.slice(0, 7);
+    const month = memberships(player)[0].joinedOn.slice(0, 7);
     return month < first ? month : first;
   }, state.clock.day.slice(0, 7));
 }
@@ -348,14 +363,14 @@ function prepareHistory(state) {
   if (historyCache.has(state)) return historyCache.get(state);
   const results = new Map();
   let groups = initialGroups(state);
-  const roster = rosterPlayers(state);
+  const roster = rosterPlayers(state).flatMap((player) => memberships(player).map((period) => ({ ...period, id: player.id })));
   const currentMonth = state.clock.day.slice(0, 7);
   for (let month = firstMonth(state); month <= currentMonth; month = monthShift(month, 1)) {
     const added = roster.filter(({ id, joinedOn }) =>
       joinedOn.startsWith(month) && joinedOn <= state.clock.day && (state.players || !SAMPLE_PLAYERS[id] || id === 'p39')
     );
     for (const { id, startingGroup = 4 } of added) {
-      groups[startingGroup - 1].push(id);
+      if (!groups.some((group) => group.includes(id))) groups[startingGroup - 1].push(id);
     }
     const entry = { groups };
     if (month < currentMonth) {
@@ -383,7 +398,7 @@ export function leagueMonth(state, month, day = state.clock.day, viewer = state.
   if (entry.ranked && day >= monthEnd(month)) return entry;
   const closedThrough = day < state.clock.day ? day : dateShift(day, -1);
   const openDay = day === state.clock.day && canSeeRound(state, day, viewer) ? day : null;
-  const groups = entry.groups.map((ids) => ids.filter((id) => playerById(state, id).joinedOn <= day));
+  const groups = entry.groups.map((ids) => ids.filter((id) => hasMembership(playerById(state, id), day)));
   const ranked = rankLeague(state, groups, month, closedThrough, openDay);
   return { groups, ranked, medals: [], movements: [], departures: [], boundaryTies: [] };
 }
