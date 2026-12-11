@@ -1,11 +1,9 @@
 import {
-  DEFAULT_PLAYER, DEMO_DAY, DEMO_TIME, FIRST_MONTH, GROUP_SIZES, LAST_DAY, MEDALS,
-  addPlayer, archivePlayer, canSeeRound, changeDeparture, closeMonth, dateShift, dayLabel, departingPlayers,
-  firstMonth, firstMonthlyRecord, freshState, galiciaDay, gameNumber, invalidateHistory, isSummarizedDay, leagueMonth, monthEnd, monthLabel,
-  monthShift, monthlyRecord, openRound, parseResult, playerById, readResult, readWord, rosterPlayers, sampleResult,
-  saveResult, saveWord, validDay
-} from './league.mjs?v=20261210-4';
-import { connectedMode, connectSupabase, inviteLeaguePlayer, queryHistory, queryLeague } from './supabase.mjs?v=20261210-2';
+  GROUP_SIZES, MEDALS, archivePlayer, canSeeRound, closeMonth, dateShift, dayLabel, departingPlayers,
+  firstMonth, firstMonthlyRecord, galiciaDay, gameNumber, isSummarizedDay, leagueMonth, monthEnd, monthLabel,
+  monthShift, monthlyRecord, openRound, parseResult, playerById, readResult, readWord, rosterPlayers, validDay
+} from './league.mjs?v=20261211-4';
+import { connectSupabase, inviteLeaguePlayer, queryHistory, queryLeague } from './supabase.mjs?v=20261211-4';
 
 const icons = {
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
@@ -14,7 +12,6 @@ const icons = {
   award: '<circle cx="12" cy="8" r="5"/><path d="m9 12-2 9 5-3 5 3-2-9"/>',
   lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/>',
   unlock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 7.5-2m-3.5 9v3"/>',
-  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   left: '<path d="m15 6-6 6 6 6"/>',
   right: '<path d="m9 6 6 6-6 6"/>',
   down: '<path d="m6 9 6 6 6-6"/>',
@@ -40,7 +37,6 @@ const navItems = [
   ['hoy', 'Hoy', 'calendar'], ['mes', 'Mes', 'grid'], ['evolucion', 'Evolución', 'chart'],
   ['medallas', 'Medallas', 'award']
 ];
-const STORAGE = 'la-palabra-del-dia-liga-prototipo-v1';
 const THEME_STORAGE = 'la-palabra-del-dia-tema';
 const dateDisplay = (day) => day.split('-').reverse().join('/');
 const resultColumns = ['1', '2', '3', '4', '5', '6', 'X'];
@@ -50,28 +46,14 @@ const navigation = document.getElementById('navigation');
 const toast = document.getElementById('toast');
 const colors = ['#bdf27f', '#f4c985', '#9bdbea', '#d7a9f0', '#f69e92', '#aab6ff', '#8de4b7', '#f3a2cf', '#e2de8b', '#8bc8f8'];
 
-function loadState() {
-  try {
-    const data = JSON.parse(localStorage.getItem(STORAGE));
-    if (data && validDay(data.clock.day) && data.results && data.words) {
-      data.clock.time = DEMO_TIME;
-      if (!playerById(data, data.player)) data.player = DEFAULT_PLAYER;
-      return data;
-    }
-  } catch {
-    // Start from the sample data if saved browser state cannot be read.
-  }
-  return freshState();
-}
-
-let state = connectedMode ? null : loadState();
+let state = null;
 let current = route();
-let selectedDay = state?.clock.day ?? galiciaDay();
+let selectedDay = galiciaDay();
 let selectedMonth = selectedDay.slice(0, 7);
 let medalMonth = monthShift(selectedMonth, -1);
 let evolutionEnd = selectedMonth;
 let evolutionRange = '6';
-let selectedPlayers = new Set(state ? [state.player] : []);
+let selectedPlayers = new Set();
 let filterGroup = null;
 const accordions = new Map();
 const pastedResults = new WeakMap();
@@ -88,10 +70,6 @@ let playerAccessError = '';
 function route() {
   const value = location.hash.slice(1);
   return value === 'ayuda' || value === 'admin' || navItems.some(([id]) => id === value) ? value : 'hoy';
-}
-
-function persist() {
-  if (!connectedMode) localStorage.setItem(STORAGE, JSON.stringify(state));
 }
 
 function message(text) {
@@ -122,15 +100,14 @@ function playerName(id, name = nameOf(id)) {
 }
 
 function renderAccount() {
-  const admin = !connectedMode || state.admin;
+  const admin = state.admin;
   const previous = dateShift(state.clock.day, -1);
   const missingYesterday = admin && !readWord(state, previous, state.clock.day);
   const today = state.clock.day;
   const missingToday = admin && Boolean(readResult(state, state.player, today)) && !state.words[today];
   const alertLabel = missingToday && missingYesterday ? ' · Faltan las palabras de ayer y de hoy'
     : missingToday ? ' · Falta la palabra de hoy' : missingYesterday ? ' · Falta la palabra de ayer' : '';
-  account.innerHTML = `${connectedMode ? '' : '<span class="prototype-label">Modo de prueba</span>'}
-    ${admin ? `<a class="button button-icon admin-link" href="#admin" aria-label="Admin${alertLabel}" title="Administración${alertLabel}"
+  account.innerHTML = `${admin ? `<a class="button button-icon admin-link" href="#admin" aria-label="Admin${alertLabel}" title="Administración${alertLabel}"
       ${current === 'admin' ? 'aria-current="page"' : ''}>${icon('settings')}
       ${alertLabel ? '<span class="admin-word-alert" aria-hidden="true">' + icon('warning') + '</span>' : ''}</a>` : ''}
     <button class="button button-icon theme-button" type="button" id="theme-button" data-theme-toggle></button>`;
@@ -139,18 +116,11 @@ function renderAccount() {
 
 function accountMenu() {
   const name = escape(nameOf(state.player));
-  const options = connectedMode ? '<button class="account-item" type="button" data-sign-out>Cerrar sesión</button>' : (() => {
-    const roster = leagueMonth(state, state.clock.day.slice(0, 7)).groups.flat()
-      .sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'es'));
-    return `<p>Elige un perfil de prueba para ver la liga y registrar resultados como ese jugador.</p>
-      <div class="account-list">${roster.map((id) => `<button class="account-item" type="button" data-profile="${id}"
-        aria-current="${id === state.player}">${playerName(id)}${id === state.player ? icon('check') : ''}</button>`).join('')}</div>`;
-  })();
   return `<details class="dock-account" id="account-menu">
-    <summary aria-label="${connectedMode ? 'Cuenta de ' : 'Cambiar perfil de prueba, actual: '}${name}">
+    <summary aria-label="Cuenta de ${name}">
       ${icon('user')}
     </summary>
-    <div class="account-menu">${options}</div>
+    <div class="account-menu"><button class="account-item" type="button" data-sign-out>Cerrar sesión</button></div>
   </details>`;
 }
 
@@ -203,7 +173,7 @@ function pasteCard(day, membership, attempt) {
   const reason = attempt ? 'Ya has guardado tu resultado de hoy.' :
     summarized ? 'Esta jornada ya está incluida en el resumen mensual.' :
     membership ? 'Puedes registrar tu partida durante la jornada activa.' :
-    connectedMode ? 'Tu cuenta no está inscrita para esta jornada.' : 'Elige un perfil de jugador inscrito.';
+    'Tu cuenta no está inscrita para esta jornada.';
   return `<section class="paste-card">
     <div class="play-actions">
       <a class="button play-link" href="http://lapalabradeldia.com/" target="_blank" rel="noopener">Jugar</a>
@@ -218,7 +188,6 @@ function pasteCard(day, membership, attempt) {
       </label>
       <p class="form-error" id="result-error" role="alert" hidden></p>
       <div class="form-actions">
-        ${connectedMode ? '' : '<button class="button button-text" type="button" data-sample>Usar un ejemplo</button>'}
         <button class="button button-text" type="button" data-close-paste>Cancelar</button>
         <button class="button button-primary" type="submit" disabled>Aceptar</button>
       </div>
@@ -386,9 +355,9 @@ function todayView() {
   const rows = data?.ranked.flat() ?? [];
   const hasSummary = rows.some(({ id }) => isSummarizedDay(state, id, day));
   const partialRanking = rows.some(({ incompleteSummary }) => incompleteSummary);
-  const canEnterWord = today && attempt && (!connectedMode || state.admin) && !state.words[day];
+  const canEnterWord = today && attempt && state.admin && !state.words[day];
   const hasStandings = data?.groups.some((ids) => ids.length);
-  const zones = hasStandings && !partialRanking && (see || state.dailyPreview || !connectedMode) ? monthlyZones(data, month, day) : null;
+  const zones = hasStandings && !partialRanking && (see || state.dailyPreview) ? monthlyZones(data, month, day) : null;
   return `<div class="today-period">${calendarControls('day', day <= firstDailyDate(), today)}</div>
     <div class="today-entry">${personal}${today ? pasteCard(day, group, attempt) : ''}
       ${canEnterWord ? `<details class="panel info today-word-entry"><summary>Registrar la palabra</summary>${wordForm('today-word-form', day)}</details>` : ''}
@@ -798,17 +767,12 @@ function adminRoster() {
   return `<section class="section panel" id="admin-roster" aria-labelledby="roster-title">
     <div class="table-panel-heading"><div><h2 id="roster-title" tabindex="-1">Jugadores</h2>
       <p class="muted">Las altas empiezan en G4. Las bajas se hacen efectivas al cerrar el mes y conservan el histórico.</p></div></div>
-    ${connectedMode ? onboardingForms() : `<form id="new-player-form" class="roster-form">
-      <label><span class="field-label">Nombre del nuevo jugador</span>
-        <input class="field-input" name="playerName" type="text" maxlength="60" required></label>
-      <button class="button button-primary" type="submit">Crear jugador</button>
-      <p class="form-error" role="alert" hidden></p>
-    </form>`}
+    ${onboardingForms()}
     <p class="form-error roster-error" id="roster-error" role="alert" hidden></p>
     <div class="table-scroll wide-scroll" tabindex="0" aria-label="Desplazar listado de jugadores">
       <table class="wide-table roster-table" aria-label="Jugadores activos e inactivos">
         <thead><tr><th class="roster-number" scope="col" aria-label="Número de fila">#</th><th class="sticky-player" scope="col">Jugador</th><th scope="col">Estado</th><th scope="col">Grupo</th>
-          <th scope="col">Alta</th><th scope="col">Baja</th>${connectedMode ? '<th scope="col">Acceso</th>' : ''}<th scope="col">Acción</th></tr></thead>
+          <th scope="col">Alta</th><th scope="col">Baja</th><th scope="col">Acceso</th><th scope="col">Acción</th></tr></thead>
         <tbody>${players.map(({ id, joinedOn, leftOn }, index) => {
           const started = joinedOn <= day;
           const active = started && (!leftOn || leftOn >= day);
@@ -818,7 +782,7 @@ function adminRoster() {
             aria-label="${leftOn ? 'Anular baja de' : 'Dar de baja a'} ${escape(nameOf(id))}">${leftOn ? 'Anular baja' : 'Dar de baja'}</button>` : '—';
           return `<tr${id === state.player ? ' class="is-self"' : ''}><td class="roster-number">${index + 1}</td><th class="sticky-player" scope="row">${playerLink(id)}</th>
             <td><span class="pill ${active && !leftOn ? 'pill-live' : status === 'Inactivo' ? 'pill-inactive' : ''}">${status}</span></td><td>${group ? tag(group) : '—'}</td>
-            <td>${dateDisplay(joinedOn)}</td><td>${leftOn ? dateDisplay(leftOn) : '—'}</td>${connectedMode ? invitationCell(id) : ''}<td>${action}</td></tr>`;
+            <td>${dateDisplay(joinedOn)}</td><td>${leftOn ? dateDisplay(leftOn) : '—'}</td>${invitationCell(id)}<td>${action}</td></tr>`;
         }).join('')}</tbody>
       </table>
     </div>
@@ -859,36 +823,11 @@ function adminView() {
         <div class="card-title"><h2 id="past-word-title">Palabra de un día anterior</h2></div>
         ${wordForm('past-word-form', oldDay, readWord(state, oldDay), previous)}
       </section>
-      ${connectedMode ? '' : `<section class="panel card" aria-labelledby="clock-title">
-        <div class="card-title"><span class="gain">${icon('clock')}</span><h2 id="clock-title">Fecha de prueba</h2></div>
-        <p class="muted">Cambia el día de prueba para consultar la liga o simular altas, bajas y cierres de mes.</p>
-        <form id="clock-form">
-          <div class="fields"><label><span class="field-label">Fecha simulada</span>
-            <input class="field-input" name="day" type="date" min="${FIRST_MONTH}-01" max="${LAST_DAY}" value="${state.clock.day}" required></label></div>
-          <p class="form-error" role="alert" hidden></p>
-          <button class="button" type="submit">Aplicar fecha</button>
-        </form>
-        <div class="actions admin-controls">
-          <button class="button button-small" type="button" data-clock="next">Día siguiente</button>
-          <button class="button button-small" type="button" data-clock="month">Mes siguiente</button>
-          <button class="button button-small button-text" type="button" data-clock="default">Volver al día de ejemplo</button>
-        </div>
-      </section>`}
     </div>
     ${adminRoster()}`;
 }
 
 const views = { hoy: todayView, mes: monthView, evolucion: evolutionView, medallas: medalView, admin: adminView, ayuda: helpView };
-
-function ensureActiveProfile() {
-  const roster = leagueMonth(state, state.clock.day.slice(0, 7)).groups.flat();
-  if (!roster.includes(state.player) && roster.length) {
-    state.player = roster.includes(DEFAULT_PLAYER) ? DEFAULT_PLAYER : roster[0];
-    selectedPlayers = new Set([state.player]);
-    filterGroup = null;
-    accordions.delete('hoy');
-  }
-}
 
 function navigationSnapshot() {
   return { view: current, selectedDay, selectedMonth, medalMonth, evolutionEnd,
@@ -915,8 +854,8 @@ function restoreNavigation(entry, top = true) {
     const lastClosed = monthShift(month, -1);
     const first = firstMonthlyRecord(state);
     const boundedMonth = (value, latest) =>
-      validDay(value + '-01', connectedMode) && value >= first && value <= latest ? value : latest;
-    selectedDay = validDay(saved.selectedDay, connectedMode) && saved.selectedDay >= firstDailyDate() && saved.selectedDay <= today ? saved.selectedDay : today;
+      validDay(value + '-01') && value >= first && value <= latest ? value : latest;
+    selectedDay = validDay(saved.selectedDay) && saved.selectedDay >= firstDailyDate() && saved.selectedDay <= today ? saved.selectedDay : today;
     selectedMonth = boundedMonth(saved.selectedMonth, month);
     medalMonth = boundedMonth(saved.medalMonth, lastClosed);
     evolutionEnd = boundedMonth(saved.evolutionEnd, month);
@@ -926,11 +865,11 @@ function restoreNavigation(entry, top = true) {
   }
   render({ top });
   if (top && current === 'hoy') void refreshSnapshot();
-  if (current === 'admin' && connectedMode && state.admin) void refreshPlayerAccess();
+  if (current === 'admin' && state.admin) void refreshPlayerAccess();
 }
 
 function render({ top = false, focus } = {}) {
-  if (connectedMode && current === 'admin' && !state.admin) {
+  if (current === 'admin' && !state.admin) {
     current = 'hoy';
     rememberNavigation('replaceState', '#hoy');
   } else {
@@ -955,21 +894,7 @@ function jump(view, recordSameView = false, previous = navigationSnapshot()) {
   }
   render({ top: true });
   if (current === 'hoy') void refreshSnapshot();
-  if (current === 'admin' && connectedMode && state.admin) void refreshPlayerAccess();
-}
-
-function changeClock(day) {
-  if (!validDay(day)) throw new Error('Comprueba la fecha de prueba.');
-  state.clock = { day, time: DEMO_TIME };
-  invalidateHistory(state);
-  ensureActiveProfile();
-  selectedDay = day;
-  selectedMonth = day.slice(0, 7);
-  evolutionEnd = selectedMonth;
-  medalMonth = monthShift(selectedMonth, -1);
-  persist();
-  render();
-  message('Fecha de prueba actualizada.');
+  if (current === 'admin' && state.admin) void refreshPlayerAccess();
 }
 
 function adjustPeriod(kind, step) {
@@ -1012,16 +937,8 @@ document.addEventListener('click', async (event) => {
     if (!working) await startConnection();
     return;
   }
-  const { profile, period, step, evolve, range, playerFilter, selectGroup, clock, departure } = target.dataset;
-  if (profile) {
-    state.player = profile;
-    persist();
-    accordions.delete('hoy');
-    selectedPlayers = new Set([profile]);
-    filterGroup = null;
-    render();
-    document.querySelector('#account-menu summary').focus({ preventScroll: true });
-  } else if (period) {
+  const { period, step, evolve, range, playerFilter, selectGroup, departure } = target.dataset;
+  if (period) {
     adjustPeriod(period, Number(step));
   } else if (target.hasAttribute('data-theme-toggle')) {
     const theme = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
@@ -1034,9 +951,6 @@ document.addEventListener('click', async (event) => {
     if (!working) closePastePanel(target.closest('#result-form, #paste-notice'));
   } else if (target.hasAttribute('data-save-word')) {
     await saveEnteredWord(target);
-  } else if (target.hasAttribute('data-sample')) {
-    const form = target.form;
-    showPastedResult(form, sampleResult(form.dataset.day));
   } else if (evolve) {
     const previous = navigationSnapshot();
     selectedPlayers = new Set([evolve]);
@@ -1086,15 +1000,9 @@ document.addEventListener('click', async (event) => {
     target.disabled = true;
     working = true;
     try {
-      let date;
-      if (connectedMode) {
-        const updated = await queryLeague(supabase, 'change_departure', { p_player_id: departure, p_cancel: cancel });
-        replaceSnapshot(updated);
-        date = playerById(state, departure).leftOn;
-      } else {
-        date = changeDeparture(state, departure, cancel);
-        persist();
-      }
+      const updated = await queryLeague(supabase, 'change_departure', { p_player_id: departure, p_cancel: cancel });
+      replaceSnapshot(updated);
+      const date = playerById(state, departure).leftOn;
       render({ focus: '[data-departure="' + departure + '"]' });
       message(date ? 'Baja programada para el ' + dateDisplay(date) + '.' : 'Baja anulada.');
     } catch (error) {
@@ -1107,11 +1015,6 @@ document.addEventListener('click', async (event) => {
       target.disabled = false;
       working = false;
     }
-  } else if (clock && current === 'admin' && !connectedMode) {
-    const day = clock === 'next' ? dateShift(state.clock.day, 1) :
-      clock === 'month' ? monthShift(state.clock.day.slice(0, 7), 1) + '-01' : DEMO_DAY;
-    try { changeClock(day); }
-    catch (error) { issue(document.getElementById('clock-form'), error); }
   }
 });
 
@@ -1119,7 +1022,7 @@ main.addEventListener('change', (event) => {
   if (event.target.name === 'historyPlayer' && playerAccess) {
     const player = playerAccess.history.find(({ id }) => id === Number(event.target.value));
     event.target.form.elements.email.value = playerAccess.players[player?.playerId]?.email ?? '';
-  } else if (event.target.name === 'wordDay' && validDay(event.target.value, true) && event.target.value < state.clock.day) {
+  } else if (event.target.name === 'wordDay' && validDay(event.target.value) && event.target.value < state.clock.day) {
     pastWordDay = event.target.value;
     render({ focus: '#past-word-form [name="wordDay"]' });
   } else if (event.target.id === 'filter-group') {
@@ -1291,12 +1194,7 @@ async function saveEnteredWord(button) {
   try {
     const day = form.elements.wordDay?.value ?? form.dataset.day;
     const raw = [...form.querySelectorAll('input[name="letter"]')].map((field) => field.value).join('');
-    if (connectedMode) {
-      replaceSnapshot(await queryLeague(supabase, 'save_word', { p_day: day, p_word: raw }));
-    } else {
-      saveWord(state, day, raw);
-      persist();
-    }
+    replaceSnapshot(await queryLeague(supabase, 'save_word', { p_day: day, p_word: raw }));
     render();
     if (day >= state.clock.day) message('Palabra guardada. Se publicará al comenzar la próxima jornada.');
   } catch (error) {
@@ -1321,35 +1219,20 @@ main.addEventListener('submit', async (event) => {
       const raw = pastedResults.get(form)?.raw;
       if (!raw) return;
       const day = form.dataset.day;
-      let attempt;
-      if (connectedMode) {
-        parseResult(raw, day);
-        const updated = await queryLeague(supabase, 'record_result', { p_day: day, p_shared_result: raw });
-        if (!session) return;
-        attempt = updated.results[day]?.[updated.player];
-        if (!attempt) throw new Error('No se ha podido confirmar el registro. Vuelve a intentarlo.');
-        replaceSnapshot(updated);
-      } else {
-        attempt = saveResult(state, leagueMonth(state, day.slice(0, 7), day).groups, day, raw);
-        invalidateHistory(state);
-        persist();
-      }
+      parseResult(raw, day);
+      const updated = await queryLeague(supabase, 'record_result', { p_day: day, p_shared_result: raw });
+      if (!session) return;
+      const attempt = updated.results[day]?.[updated.player];
+      if (!attempt) throw new Error('No se ha podido confirmar el registro. Vuelve a intentarlo.');
+      replaceSnapshot(updated);
       render({ focus: '[data-paste-result]' });
       message('Resultado ' + attempt + '/6 guardado.');
-    } else if (current === 'admin' && form.id === 'clock-form' && !connectedMode) {
-      changeClock(form.elements.day.value);
-    } else if (current === 'admin' && connectedMode && form.dataset.inviteMode) {
+    } else if (current === 'admin' && form.dataset.inviteMode) {
       const mode = form.dataset.inviteMode;
       const player = mode === 'new'
         ? { name: form.elements.playerName.value }
         : { historyId: Number(form.elements.historyPlayer.value) };
       await submitInvitation({ mode, email: form.elements.email.value, ...player });
-    } else if (current === 'admin' && !connectedMode && form.id === 'new-player-form') {
-      const name = form.elements.playerName.value.trim().replace(/\s+/gu, ' ');
-      addPlayer(state, name);
-      persist();
-      render({ focus: '#new-player-form input' });
-      message(name + ' se ha incorporado al grupo 4.');
     }
   } catch (error) {
     issue(form, error);
@@ -1377,17 +1260,6 @@ window.addEventListener('storage', (event) => {
     document.documentElement.dataset.theme = event.newValue === 'light' ? 'light' : 'dark';
     updateThemeButton();
   }
-  if (connectedMode || event.key !== STORAGE) return;
-  const oldDay = state.clock.day;
-  state = loadState();
-  ensureActiveProfile();
-  if (state.clock.day !== oldDay) {
-    selectedDay = state.clock.day;
-    selectedMonth = state.clock.day.slice(0, 7);
-    medalMonth = monthShift(selectedMonth, -1);
-    evolutionEnd = selectedMonth;
-  }
-  render();
 });
 
 function renderAccess(error = '', loading = false) {
@@ -1541,7 +1413,7 @@ async function submitInvitation(input) {
 
 async function refreshSnapshot() {
   const pasteOpen = () => main.querySelector(':is(#result-form, #paste-notice):not([hidden]), [data-invite-mode]:focus-within');
-  if (!connectedMode || document.hidden || !state || !session || working || pasteOpen()) return;
+  if (document.hidden || !state || !session || working || pasteOpen()) return;
   const previous = state;
   try {
     const updated = await queryLeague(supabase);
@@ -1554,13 +1426,8 @@ async function refreshSnapshot() {
   }
 }
 
-if (connectedMode) {
-  startConnection();
-  document.addEventListener('visibilitychange', refreshSnapshot);
-  setInterval(() => {
-    if (state && galiciaDay() !== state.clock.day) void refreshSnapshot();
-  }, 30_000);
-} else {
-  ensureActiveProfile();
-  restoreNavigation(history.state, false);
-}
+void startConnection();
+document.addEventListener('visibilitychange', refreshSnapshot);
+setInterval(() => {
+  if (state && galiciaDay() !== state.clock.day) void refreshSnapshot();
+}, 30_000);

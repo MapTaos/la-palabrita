@@ -1,8 +1,9 @@
 import { supabaseConfig } from './supabase-config.mjs';
 
-export const connectedMode = Boolean(supabaseConfig);
-
 export async function connectSupabase() {
+  if (!supabaseConfig?.url || !supabaseConfig?.publishableKey) {
+    throw new Error('Falta la configuración de Supabase de la liga. Contacta con el administrador.');
+  }
   const sdk = document.createElement('script');
   sdk.src = new URL('./vendor/supabase.js', import.meta.url).href;
   await new Promise((resolve, reject) => {

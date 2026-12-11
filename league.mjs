@@ -1,24 +1,6 @@
-export const FIRST_MONTH = '2025-10';
-export const DEMO_DAY = '2026-11-28';
-export const DEMO_TIME = '12:30';
-export const LAST_DAY = '2028-11-28';
 export const GROUP_SIZES = [9, 10, 10, 10];
 export const MEDALS = ['Oro', 'Plata', 'Bronce'];
 const ATTEMPT_VALUES = { 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, X: 7, 7: 7 };
-export const DEFAULT_PLAYER = 'lucia';
-const names = [
-  'Lucía Vega', 'Hugo Ríos', 'Marta Vidal', 'Diego León', 'Nora Rey', 'Álvaro Paz',
-  'Elena Otero', 'Mateo Gil', 'Sara Prieto', 'Irene Soler', 'Marcos Varela', 'Celia Ruiz',
-  'Pablo Mena', 'Alicia Cano', 'Bruno Vidal', 'Vera Santos', 'Sergio Roig', 'Julia Ramos',
-  'Andrea Vela', 'Luis Costa', 'Lara Conde', 'Javier Roca', 'Raquel Silva', 'Iván Soto',
-  'Teresa Mora', 'Daniel Rivas', 'Natalia Lago', 'Óscar Rubio', 'Inés Pardo', 'Clara Alba',
-  'Rubén Rojo', 'Eva Molina', 'Miguel Cruz', 'Sofía Font', 'Tomás Roldán', 'Adela Serra',
-  'Violeta Gil', 'Jorge Navas', 'Paula Sierra', 'Noa Campos'
-];
-const SAMPLE_PLAYERS = Object.fromEntries(names.map((name, index) => {
-  const id = index === 0 ? DEFAULT_PLAYER : 'p' + index;
-  return [id, { id, name, index, joinedOn: id === 'p39' ? '2026-11-15' : FIRST_MONTH + '-01', leftOn: id === 'p1' ? '2026-10-31' : null }];
-}));
 const collator = new Intl.Collator('es');
 const monthNames = new Intl.DateTimeFormat('es-ES', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const dayNames = new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
@@ -33,38 +15,11 @@ export function galiciaDay(instant = new Date()) {
 }
 
 export function playerById(state, id) {
-  return state.players ? state.players[id] : state.registrations?.[id] ?? SAMPLE_PLAYERS[id];
+  return state.players[id];
 }
 
 export function rosterPlayers(state) {
-  return Object.values(state.players ?? { ...SAMPLE_PLAYERS, ...state.registrations });
-}
-
-export function addPlayer(state, value) {
-  const name = value.trim().replace(/\s+/gu, ' ');
-  if (!name || name.length > 60) throw new Error('Escribe un nombre de hasta 60 caracteres.');
-  if (rosterPlayers(state).some((player) => collator.compare(player.name, name) === 0)) {
-    throw new Error('Ya hay un jugador con ese nombre.');
-  }
-  const player = { id: 'new-' + crypto.randomUUID(), name, index: rosterPlayers(state).length, joinedOn: state.clock.day, leftOn: null };
-  (state.registrations ??= {})[player.id] = player;
-  invalidateHistory(state);
-  return player;
-}
-
-export function changeDeparture(state, id, cancel = false) {
-  const player = playerById(state, id);
-  const day = state.clock.day;
-  if (!player || day < player.joinedOn || (player.leftOn && player.leftOn < day)) {
-    throw new Error('El jugador no está activo en la fecha de prueba.');
-  }
-  if ((!cancel && player.leftOn) || (cancel && !player.leftOn)) {
-    throw new Error('La baja ya está actualizada.');
-  }
-  const leftOn = cancel ? null : monthEnd(day.slice(0, 7));
-  (state.registrations ??= {})[id] = { ...player, leftOn };
-  invalidateHistory(state);
-  return leftOn;
+  return Object.values(state.players);
 }
 
 export function dateShift(day, offset) {
@@ -83,9 +38,9 @@ export const gameNumber = (day) => 1779 + (Date.parse(day) - gameAnchor) / DAY_M
 export const monthLabel = (month) => monthNames.format(new Date(month + '-01'));
 export const dayLabel = (day) => dayNames.format(new Date(day));
 
-export function validDay(day, official = false) {
+export function validDay(day) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(Date.parse(day))) return false;
-  return dateShift(day, 0) === day && (official || (day >= FIRST_MONTH + '-01' && day <= LAST_DAY));
+  return dateShift(day, 0) === day;
 }
 
 export function openRound(day, clock) {
@@ -116,38 +71,6 @@ export function parseResult(text, day) {
   return attempt;
 }
 
-export function sampleResult(day) {
-  return 'La palabra del día #' + gameNumber(day) + ' 4/6\n\n⬜🟨⬜⬜⬜\n⬜🟩⬜🟨⬜\n🟩🟩⬜🟨⬜\n🟩🟩🟩🟩🟩';
-}
-
-export function freshState() {
-  return { clock: { day: DEMO_DAY, time: DEMO_TIME }, player: DEFAULT_PLAYER, results: {}, words: {}, registrations: {} };
-}
-
-function sampleAttempt(player, day) {
-  if (day > DEMO_DAY || (player.id === 'p39' && day < '2026-11-15')) return undefined;
-  if (day === DEMO_DAY) {
-    if (player.id === DEFAULT_PLAYER || player.id === 'p39' || player.index % 4 === 3) return undefined;
-    return ['2', '3', '3', '4', '5', 'X'][player.index % 6];
-  }
-  if (player.id === 'p39') return undefined;
-  const ordinal = Math.floor(Date.parse(day) / DAY_MS);
-  let hash = Math.imul(ordinal, 2654435761) ^ Math.imul(player.index + 1, 1597334677);
-  hash ^= hash >>> 16;
-  hash = Math.imul(hash, 2246822507);
-  hash ^= hash >>> 13;
-  const roll = (hash >>> 0) % 100;
-  const adjusted = roll + (player.index % 10) * 2 - 8;
-  if (adjusted >= 97) return undefined;
-  if (adjusted >= 91) return 'X';
-  if (adjusted >= 81) return '6';
-  if (adjusted >= 65) return '5';
-  if (adjusted >= 42) return '4';
-  if (adjusted >= 21) return '3';
-  if (adjusted >= 4) return '2';
-  return '1';
-}
-
 function memberships(player) {
   return [...(player.previousMemberships ?? []), player];
 }
@@ -159,44 +82,16 @@ function hasMembership(player, day) {
 export function readResult(state, id, day) {
   const player = playerById(state, id);
   if (!player || !hasMembership(player, day)) return undefined;
-  const stored = state.results[day]?.[id];
-  return stored ?? (!state.players && SAMPLE_PLAYERS[id] ? sampleAttempt(player, day) : undefined);
+  return state.results[day]?.[id];
 }
 
 export function canSeeRound(state, day, viewer = state.player) {
   return day < state.clock.day || (day === state.clock.day && Boolean(readResult(state, viewer, day)));
 }
 
-export function saveResult(state, groups, day, raw) {
-  if (!groups.some((group) => group.includes(state.player))) {
-    throw new Error('Selecciona un jugador inscrito en la jornada.');
-  }
-  if (!openRound(day, state.clock)) throw new Error('Solo se admite la partida del día, de 06:00 a 05:59 del día siguiente, hora de Galicia.');
-  if (readResult(state, state.player, day)) throw new Error('Ya hay un resultado registrado para esta partida.');
-  const attempt = parseResult(raw, day);
-  (state.results[day] ??= {})[state.player] = attempt;
-  return attempt;
-}
-
-const sampleWords = {
-  '2026-11-23': 'PLAZA',
-  '2026-11-24': 'CEDRO',
-  '2026-11-25': 'FAROL',
-  '2026-11-26': 'RAZON',
-  '2026-11-27': 'PATIO'
-};
-
 export function readWord(state, day, today = galiciaDay()) {
   if (day >= state.clock.day || day >= today) return null;
-  return state.words[day] ?? (state.players ? null : sampleWords[day] ?? null);
-}
-
-export function saveWord(state, day, raw) {
-  const today = state.clock.day;
-  if (!validDay(day, true) || day > today) throw new Error('Selecciona la fecha de la jornada activa o de una jornada anterior.');
-  if (!/^[A-ZÑ]{5}$/u.test(raw)) throw new Error('Escribe cinco letras, sin acentos ni espacios.');
-  if (day < today && (state.words[day] || sampleWords[day])) throw new Error('Esa fecha ya tiene una palabra guardada.');
-  state.words[day] = raw;
+  return state.words[day] ?? null;
 }
 
 export function isSummarizedDay(state, id, day) {
@@ -295,16 +190,6 @@ function rankLeague(state, groups, month, closedThrough, openDay, final = false,
   });
 }
 
-function initialGroups(state) {
-  if (state.players) return GROUP_SIZES.map(() => []);
-  let offset = 0;
-  return GROUP_SIZES.map((size) => {
-    const group = Object.keys(SAMPLE_PLAYERS).slice(offset, offset + size);
-    offset += size;
-    return group;
-  });
-}
-
 export function departingPlayers(state, month) {
   const end = monthEnd(month);
   return rosterPlayers(state).filter((player) => {
@@ -358,7 +243,6 @@ export function closeMonth(ranked, leaving = [], joining = []) {
 const historyCache = new WeakMap();
 
 export function firstMonth(state) {
-  if (!state.players) return FIRST_MONTH;
   return rosterPlayers(state).reduce((first, player) => {
     const month = memberships(player)[0].joinedOn.slice(0, 7);
     return month < first ? month : first;
@@ -401,13 +285,11 @@ export function monthlyRecord(state, month) {
 function prepareHistory(state) {
   if (historyCache.has(state)) return historyCache.get(state);
   const results = new Map();
-  let groups = initialGroups(state);
+  let groups = GROUP_SIZES.map(() => []);
   const roster = rosterPlayers(state).flatMap((player) => memberships(player).map((period) => ({ ...period, id: player.id })));
   const currentMonth = state.clock.day.slice(0, 7);
   for (let month = firstMonth(state); month <= currentMonth; month = monthShift(month, 1)) {
-    const added = roster.filter(({ id, joinedOn }) =>
-      joinedOn.startsWith(month) && joinedOn <= state.clock.day && (state.players || !SAMPLE_PLAYERS[id] || id === 'p39')
-    );
+    const added = roster.filter(({ joinedOn }) => joinedOn.startsWith(month) && joinedOn <= state.clock.day);
     for (const { id, startingGroup = 4 } of added) {
       if (!groups.some((group) => group.includes(id))) groups[startingGroup - 1].push(id);
     }
@@ -427,17 +309,13 @@ function prepareHistory(state) {
   return results;
 }
 
-export function invalidateHistory(state) {
-  historyCache.delete(state);
-}
-
 export function leagueMonth(state, month, day = state.clock.day, viewer = state.player, { livePreview = false } = {}) {
   const entry = prepareHistory(state).get(month);
   if (!entry) return null;
   if (entry.ranked && day >= monthEnd(month)) return entry;
   const closedThrough = day < state.clock.day ? day : dateShift(day, -1);
   const current = day === state.clock.day;
-  const openDay = current && (canSeeRound(state, day, viewer) || (livePreview && !state.players)) ? day : null;
+  const openDay = current && canSeeRound(state, day, viewer) ? day : null;
   const preview = current && livePreview && !openDay ? state.dailyPreview : null;
   const groups = entry.groups.map((ids) => ids.filter((id) => hasMembership(playerById(state, id), day)
     || (livePreview && !current && isSummarizedDay(state, id, day))));
