@@ -78,6 +78,7 @@ const pastedResults = new WeakMap();
 let toastTimer;
 let supabase;
 let session;
+let backTo = history.state?.backTo ?? null;
 let passwordSetup = /(?:^|[#&])type=(?:invite|recovery)(?:&|$)/.test(location.hash);
 let working = false;
 let pastWordDay = null;
@@ -123,12 +124,15 @@ function playerName(id, name = nameOf(id)) {
 function renderAccount() {
   const admin = !connectedMode || state.admin;
   const previous = dateShift(state.clock.day, -1);
-  const missingWord = admin && !readWord(state, previous, state.clock.day);
-  const alertLabel = missingWord ? ' · Falta la palabra de ayer' : '';
+  const missingYesterday = admin && !readWord(state, previous, state.clock.day);
+  const today = state.clock.day;
+  const missingToday = admin && Boolean(readResult(state, state.player, today)) && !state.words[today];
+  const alertLabel = missingToday && missingYesterday ? ' · Faltan las palabras de ayer y de hoy'
+    : missingToday ? ' · Falta la palabra de hoy' : missingYesterday ? ' · Falta la palabra de ayer' : '';
   account.innerHTML = `${connectedMode ? '' : '<span class="prototype-label">Modo de prueba</span>'}
     ${admin ? `<a class="button button-icon admin-link" href="#admin" aria-label="Admin${alertLabel}" title="Administración${alertLabel}"
       ${current === 'admin' ? 'aria-current="page"' : ''}>${icon('settings')}
-      ${missingWord ? '<span class="admin-word-alert" aria-hidden="true">' + icon('warning') + '</span>' : ''}</a>` : ''}
+      ${alertLabel ? '<span class="admin-word-alert" aria-hidden="true">' + icon('warning') + '</span>' : ''}</a>` : ''}
     <button class="button button-icon theme-button" type="button" id="theme-button" data-theme-toggle></button>`;
   updateThemeButton();
 }
@@ -488,7 +492,9 @@ function monthView() {
   const groups = data.archived ? historicalGroups(month, data.ranked.flat(), data.medals) : liveMonthlyGroups(data, month);
   const groupIndex = groups.ranked.findIndex((rows) => rows.some(({ id }) => id === state.player));
   const own = groups.ranked[groupIndex]?.find(({ id }) => id === state.player);
-  const placement = own ? personalPlacement(own.overallPosition, groupIndex + 1) : '';
+  const marker = groups.zones?.get(state.player);
+  const placement = own ? `<span class="month-placement">${personalPlacement(own.overallPosition, groupIndex + 1)}
+    ${marker?.zone ? zoneBadge(marker.zone, marker.medal) : ''}</span>` : '';
   return `${periodHeader(capitalize(monthLabel(month)), 'month', month === firstMonthlyRecord(state), !closed, placement)}
     ${standings(groups, null, null, groups.zones)}
     ${categoryTable(groups, month)}
@@ -625,6 +631,11 @@ function chartView(months, series, now, groupSizes, overallMax) {
     <div class="legend">${series.map(({ id }) => `<span><i style="--color:${playerColor(id)}"></i>${playerName(id)}</span>`).join('')}</div>`;
 }
 
+function rangeButtons(source) {
+  return `<div class="range" role="group" aria-label="Periodo de la gráfica y la tabla">${[['6', '6 meses'], ['12', '1 año'], ['all', 'Todo']].map(([value, label]) =>
+    `<button class="button" type="button" aria-pressed="${evolutionRange === value}" data-range="${value}" data-range-source="${source}">${label}</button>`).join('')}</div>`;
+}
+
 function evolutionTable(months, snapshots, now) {
   const historicalOrder = [...snapshots].reverse().flatMap((snapshot) => [...snapshot.keys()]);
   const latest = snapshots.at(-1);
@@ -634,8 +645,12 @@ function evolutionTable(months, snapshots, now) {
     return difference || nameOf(a).localeCompare(nameOf(b), 'es');
   });
   return `<section class="section panel" aria-labelledby="history-heading">
-    <div class="table-panel-heading"><h2 id="history-heading">Histórico de puestos</h2>
-      <div class="group-legend" aria-label="Colores de los grupos">${GROUP_SIZES.map((_, index) => tag(index + 1)).join('')}</div></div>
+    <div class="table-panel-heading history-heading"><h2 id="history-heading">Histórico de puestos</h2>
+      <div class="history-tools">
+        <div class="group-legend" aria-label="Colores de los grupos">${GROUP_SIZES.map((_, index) => tag(index + 1)).join('')}</div>
+        ${rangeButtons('history')}
+      </div>
+    </div>
     <div class="wide-scroll category-scroll table-scroll" tabindex="0" aria-label="Desplazar histórico de puestos">
       <table class="category-table history-table" style="--history-month-count:${months.length}" aria-label="Puestos y grupos de cada jugador por mes">
         <colgroup><col class="category-name"><col class="category-month-value" span="${months.length}"></colgroup>
@@ -697,8 +712,7 @@ function evolutionView() {
     <div class="head-aside">${calendarControls('evolution', evolutionEnd === first, evolutionEnd === now)}</div></header>
     <section class="panel card" aria-labelledby="evolution-players">
       <div class="chart-options"><h2 id="evolution-players">Puestos por mes</h2>
-      <div class="range" aria-label="Periodo de la gráfica y la tabla">${[['6', '6 meses'], ['12', '1 año'], ['all', 'Todo']].map(([value, label]) =>
-        `<button class="button" type="button" aria-pressed="${evolutionRange === value}" data-range="${value}">${label}</button>`).join('')}</div></div>
+      ${rangeButtons('chart')}</div>
       ${chartView(months, series, now, groupSizes, overallMax)}
       <div class="chart-player-options">
         <div class="chart-options"><h3>Jugadores de la gráfica</h3>
@@ -778,7 +792,9 @@ function invitationCell(id) {
 function adminRoster() {
   const day = state.clock.day;
   const { groups } = leagueMonth(state, day.slice(0, 7));
-  const players = rosterPlayers(state).sort((a, b) => a.name.localeCompare(b.name, 'es'));
+  const statusOrder = ({ joinedOn, leftOn }) => leftOn && leftOn < day ? 2 : joinedOn > day ? 1 : 0;
+  const players = rosterPlayers(state).sort((a, b) =>
+    statusOrder(a) - statusOrder(b) || a.name.localeCompare(b.name, 'es'));
   return `<section class="section panel" id="admin-roster" aria-labelledby="roster-title">
     <div class="table-panel-heading"><div><h2 id="roster-title" tabindex="-1">Jugadores</h2>
       <p class="muted">Las altas empiezan en G4. Las bajas se hacen efectivas al cerrar el mes y conservan el histórico.</p></div></div>
@@ -818,7 +834,7 @@ function wordForm(id, day, word, limit) {
     ${dateField}
     ${historical && word ? '' : `
       <p class="field-label" id="${id}-instructions">Cinco letras, sin acentos ni espacios.</p>
-      <div class="tiles">${Array.from({ length: 5 }, (_, index) => `<input type="text" class="tile letter-field" name="letter" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false"
+      <div class="tiles">${Array.from({ length: 5 }, (_, index) => `<input type="text" class="tile letter-field" name="letter" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" autocorrect="off"
         value="${escape(word?.[index] ?? '')}" placeholder="·" aria-label="Letra ${index + 1}" aria-describedby="${id}-instructions ${id}-error">`).join('')}</div>
       <div class="actions"><button class="button button-primary" type="submit">${icon('check')} Guardar palabra</button>
         ${word ? '<span class="pill">' + icon('lock') + 'Guardada · En espera</span>' : ''}</div>`}
@@ -880,7 +896,13 @@ function navigationSnapshot() {
 }
 
 function rememberNavigation(method = 'replaceState', url = location.href) {
-  history[method]({ wordleTaos: navigationSnapshot() }, '', url);
+  history[method]({ wordleTaos: navigationSnapshot(), backTo }, '', url);
+}
+
+function rememberTransition(previous) {
+  const method = backTo ? 'replaceState' : 'pushState';
+  backTo = previous;
+  rememberNavigation(method, '#' + current);
 }
 
 function restoreNavigation(entry, top = true) {
@@ -926,10 +948,10 @@ function render({ top = false, focus } = {}) {
   }
 }
 
-function jump(view, recordSameView = false) {
+function jump(view, recordSameView = false, previous = navigationSnapshot()) {
   if (current !== view || recordSameView) {
     current = view;
-    rememberNavigation('pushState', '#' + view);
+    rememberTransition(previous);
   }
   render({ top: true });
   if (current === 'hoy') void refreshSnapshot();
@@ -951,6 +973,7 @@ function changeClock(day) {
 }
 
 function adjustPeriod(kind, step) {
+  const previous = navigationSnapshot();
   const month = state.clock.day.slice(0, 7);
   const before = kind === 'day' ? selectedDay : kind === 'month' ? selectedMonth :
     kind === 'medal' ? medalMonth : evolutionEnd;
@@ -960,7 +983,7 @@ function adjustPeriod(kind, step) {
   if (kind === 'evolution') evolutionEnd = step ? monthShift(evolutionEnd, step) : month;
   const after = kind === 'day' ? selectedDay : kind === 'month' ? selectedMonth :
     kind === 'medal' ? medalMonth : evolutionEnd;
-  if (after !== before) rememberNavigation('pushState', '#' + current);
+  if (after !== before) rememberTransition(previous);
   render({ focus: '[data-period="' + kind + '"][data-step="' + step + '"]:not(:disabled)' });
   if (kind === 'day' && selectedDay === state.clock.day) void refreshSnapshot();
 }
@@ -1013,15 +1036,16 @@ document.addEventListener('click', async (event) => {
     const form = target.form;
     showPastedResult(form, sampleResult(form.dataset.day));
   } else if (evolve) {
+    const previous = navigationSnapshot();
     selectedPlayers = new Set([evolve]);
     const groups = leagueMonth(state, state.clock.day.slice(0, 7)).groups;
     const currentGroup = groupNumber(groups, evolve);
     filterGroup = currentGroup || (state.archive ? 'history' : 1);
     evolutionEnd = current === 'mes' ? selectedMonth : current === 'medallas' ? medalMonth : state.clock.day.slice(0, 7);
-    jump('evolucion', true);
+    jump('evolucion', true, previous);
   } else if (range) {
     evolutionRange = range;
-    render({ focus: '[data-range="' + range + '"]' });
+    render({ focus: '[data-range-source="' + target.dataset.rangeSource + '"][data-range="' + range + '"]' });
   } else if (playerFilter) {
     if (selectedPlayers.has(playerFilter)) selectedPlayers.delete(playerFilter);
     else selectedPlayers.add(playerFilter);
@@ -1055,10 +1079,11 @@ document.addEventListener('click', async (event) => {
     }
   } else if (departure && current === 'admin') {
     if (working) return;
+    const cancel = target.dataset.cancel === 'true';
+    if (!cancel && !window.confirm('¿Dar de baja a ' + nameOf(departure) + ' al finalizar el mes?')) return;
     target.disabled = true;
     working = true;
     try {
-      const cancel = target.dataset.cancel === 'true';
       let date;
       if (connectedMode) {
         const updated = await queryLeague(supabase, 'change_departure', { p_player_id: departure, p_cancel: cancel });
@@ -1129,6 +1154,13 @@ function fillLetters(input, value) {
   }
 }
 
+main.addEventListener('beforeinput', (event) => {
+  if (event.target.name === 'letter' && event.inputType === 'insertText' && event.data && !event.isComposing && event.cancelable) {
+    event.preventDefault();
+    fillLetters(event.target, event.data);
+  }
+});
+
 main.addEventListener('input', (event) => {
   if (event.target.name === 'letter' && event.target.value && !event.isComposing) {
     fillLetters(event.target, event.target.value);
@@ -1159,7 +1191,9 @@ function showPastedResult(form, text) {
     const day = form.dataset.day;
     const attempt = parseResult(text, day);
     draft.raw = text;
-    summary.textContent = 'La palabra del día #' + gameNumber(day) + ' ' + attempt + '/6';
+    summary.innerHTML = `<span class="paste-game">La palabra del día #${gameNumber(day)}</span>
+      <strong class="paste-score">${attempt}/6</strong>
+      <span class="paste-date">${icon('calendar')}<time datetime="${day}">${dateDisplay(day)}</time></span>`;
     form.querySelector('.form-error').hidden = true;
     form.querySelector('[data-paste-fallback]').hidden = true;
     form.elements.result.value = '';
@@ -1307,7 +1341,15 @@ main.addEventListener('submit', async (event) => {
   }
 });
 
-window.addEventListener('popstate', (event) => restoreNavigation(event.state));
+window.addEventListener('popstate', (event) => {
+  const previous = backTo;
+  backTo = event.state?.backTo ?? null;
+  if (previous && !backTo && event.state?.wordleTaos) {
+    // Replace the single base entry with the most recent view before leaving the app.
+    history.replaceState({ wordleTaos: previous, backTo: null }, '', '#' + previous.view);
+  }
+  restoreNavigation(history.state);
+});
 window.addEventListener('hashchange', () => {
   if (route() !== current) restoreNavigation(history.state);
 });
