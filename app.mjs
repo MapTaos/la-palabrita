@@ -660,7 +660,7 @@ function evolutionTable(months, snapshots, now) {
           ${snapshots.map((snapshot) => {
             const point = snapshot.get(id);
             return point?.position == null ? '<td class="muted">—</td>' :
-              `<td data-group="${point.group}" title="Grupo ${point.group} · Puesto general ${point.overallPosition}">${point.overallPosition}º</td>`;
+              `<td data-group="${point.group}" title="Grupo ${point.group} · Puesto general ${point.overallPosition}">${point.overallPosition}</td>`;
           }).join('')}</tr>`).join('')}</tbody>
       </table>
     </div>
@@ -836,7 +836,7 @@ function wordForm(id, day, word, limit) {
       <p class="field-label" id="${id}-instructions">Cinco letras, sin acentos ni espacios.</p>
       <div class="tiles">${Array.from({ length: 5 }, (_, index) => `<input type="text" class="tile letter-field" name="letter" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" autocorrect="off"
         value="${escape(word?.[index] ?? '')}" placeholder="·" aria-label="Letra ${index + 1}" aria-describedby="${id}-instructions ${id}-error">`).join('')}</div>
-      <div class="actions"><button class="button button-primary" type="submit">${icon('check')} Guardar palabra</button>
+      <div class="actions"><button class="button button-primary" type="button" data-save-word>${icon('check')} Guardar palabra</button>
         ${word ? '<span class="pill">' + icon('lock') + 'Guardada · En espera</span>' : ''}</div>`}
     <p class="form-error" id="${id}-error" role="alert" hidden></p>
   </form>`;
@@ -1032,6 +1032,8 @@ document.addEventListener('click', async (event) => {
     if (!working) await openPasteForm(target);
   } else if (target.hasAttribute('data-close-paste')) {
     if (!working) closePastePanel(target.closest('#result-form, #paste-notice'));
+  } else if (target.hasAttribute('data-save-word')) {
+    await saveEnteredWord(target);
   } else if (target.hasAttribute('data-sample')) {
     const form = target.form;
     showPastedResult(form, sampleResult(form.dataset.day));
@@ -1267,10 +1269,12 @@ main.addEventListener('keydown', (event) => {
     event.preventDefault();
     showChartPoint(event.target);
   }
-  if (event.target.name === 'letter' && event.key === 'Backspace' && !event.target.value) {
-    const previous = event.target.previousElementSibling;
-    previous?.focus();
-    previous?.select();
+  if (event.target.name !== 'letter' || event.isComposing) return;
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    if (event.target.value) event.target.nextElementSibling?.focus();
+  } else if (event.key === 'Backspace' && !event.target.value) {
+    event.target.previousElementSibling?.focus();
   }
 });
 
@@ -1278,10 +1282,35 @@ main.addEventListener('focusin', (event) => {
   if (event.target.name === 'letter') event.target.select();
 });
 
+async function saveEnteredWord(button) {
+  const form = button.form;
+  if (working || !(current === 'admin' || (current === 'hoy' && form.id === 'today-word-form'))) return;
+  if (!form.reportValidity()) return;
+  working = true;
+  button.disabled = true;
+  try {
+    const day = form.elements.wordDay?.value ?? form.dataset.day;
+    const raw = [...form.querySelectorAll('input[name="letter"]')].map((field) => field.value).join('');
+    if (connectedMode) {
+      replaceSnapshot(await queryLeague(supabase, 'save_word', { p_day: day, p_word: raw }));
+    } else {
+      saveWord(state, day, raw);
+      persist();
+    }
+    render();
+    if (day >= state.clock.day) message('Palabra guardada. Se publicará al comenzar la próxima jornada.');
+  } catch (error) {
+    issue(form, error);
+  } finally {
+    working = false;
+    button.disabled = false;
+  }
+}
+
 main.addEventListener('submit', async (event) => {
   const form = event.target;
   event.preventDefault();
-  if (working) return;
+  if (working || form.hasAttribute('data-word-form')) return;
   working = true;
   const submit = form.querySelector('button[type="submit"]');
   if (submit) submit.disabled = true;
@@ -1307,17 +1336,6 @@ main.addEventListener('submit', async (event) => {
       }
       render({ focus: '[data-paste-result]' });
       message('Resultado ' + attempt + '/6 guardado.');
-    } else if (form.hasAttribute('data-word-form') && (current === 'admin' || (current === 'hoy' && form.id === 'today-word-form'))) {
-      const day = form.elements.wordDay?.value ?? form.dataset.day;
-      const raw = [...form.querySelectorAll('input[name="letter"]')].map((field) => field.value).join('');
-      if (connectedMode) {
-        replaceSnapshot(await queryLeague(supabase, 'save_word', { p_day: day, p_word: raw }));
-      } else {
-        saveWord(state, day, raw);
-        persist();
-      }
-      render();
-      if (day >= state.clock.day) message('Palabra guardada. Se publicará al comenzar la próxima jornada.');
     } else if (current === 'admin' && form.id === 'clock-form' && !connectedMode) {
       changeClock(form.elements.day.value);
     } else if (current === 'admin' && connectedMode && form.dataset.inviteMode) {
