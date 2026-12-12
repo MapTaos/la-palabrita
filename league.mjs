@@ -143,7 +143,7 @@ function compareByAverage(a, b) {
   return a.attemptSum * b.counted - b.attemptSum * a.counted;
 }
 
-export function compareFinal(a, b) {
+function compareStandings(a, b) {
   return compareByAverage(a, b) ||
     a.absences - b.absences ||
     b.categories[1] - a.categories[1] ||
@@ -154,10 +154,10 @@ export function compareFinal(a, b) {
     b.categories[6] - a.categories[6];
 }
 
-export function rankGroup(state, ids, month, closedThrough, openDay, final = false, preview = null, through = openDay ?? closedThrough) {
+function rankGroup(state, ids, month, closedThrough, openDay, preview, through) {
   const compare = preview
     ? (a, b) => (a.previewOrder ?? Infinity) - (b.previewOrder ?? Infinity)
-    : final ? compareFinal : compareByAverage;
+    : compareStandings;
   const rows = ids.map((id) => {
     const row = scorePlayer(state, id, month, closedThrough, openDay, through);
     if (!preview) return row;
@@ -178,12 +178,12 @@ export function rankGroup(state, ids, month, closedThrough, openDay, final = fal
   });
 }
 
-function rankLeague(state, groups, month, closedThrough, openDay, final = false, preview = null, through = openDay ?? closedThrough) {
+function rankLeague(state, groups, month, closedThrough, openDay, preview = null, through = openDay ?? closedThrough) {
   let earlierGroupSize = 0;
   return groups.map((ids) => {
     const offset = earlierGroupSize;
     earlierGroupSize += ids.length;
-    return rankGroup(state, ids, month, closedThrough, openDay, final, preview, through).map((row) => ({
+    return rankGroup(state, ids, month, closedThrough, openDay, preview, through).map((row) => ({
       ...row,
       overallPosition: row.position === null ? null : offset + row.position
     }));
@@ -222,7 +222,7 @@ export function closeMonth(ranked, leaving = [], joining = []) {
     const boundaries = new Set([3]);
     if (group < 3) boundaries.add(rows.length - 3);
     for (const index of boundaries) {
-      if (rows[index - 1] && rows[index] && compareFinal(rows[index - 1], rows[index]) === 0) boundaryTies.push(group + 1);
+      if (rows[index - 1] && rows[index] && compareStandings(rows[index - 1], rows[index]) === 0) boundaryTies.push(group + 1);
     }
   }
   for (const id of joining) move(id, 3);
@@ -232,7 +232,7 @@ export function closeMonth(ranked, leaving = [], joining = []) {
       const promoted = candidates.shift();
       gaps.add(promoted.id);
       move(promoted.id, group);
-      if (candidates[0] && compareFinal(promoted, candidates[0]) === 0) boundaryTies.push(group + 2);
+      if (candidates[0] && compareStandings(promoted, candidates[0]) === 0) boundaryTies.push(group + 2);
     }
   }
   const movements = [...destination].map(([id, to]) => ({ id, from: from.get(id), to, vacancy: gaps.has(id) }))
@@ -295,7 +295,7 @@ function prepareHistory(state) {
     }
     const entry = { groups };
     if (month < currentMonth) {
-      entry.ranked = rankLeague(state, groups, month, monthEnd(month), null, true);
+      entry.ranked = rankLeague(state, groups, month, monthEnd(month), null);
       entry.medals = entry.ranked[0].slice(0, 3).map((row, index) => ({ ...row, medal: MEDALS[index] }));
       entry.departures = departingPlayers(state, month);
       const closing = closeMonth(entry.ranked, entry.departures);
@@ -319,6 +319,6 @@ export function leagueMonth(state, month, day = state.clock.day, viewer = state.
   const preview = current && livePreview && !openDay ? state.dailyPreview : null;
   const groups = entry.groups.map((ids) => ids.filter((id) => hasMembership(playerById(state, id), day)
     || (livePreview && !current && isSummarizedDay(state, id, day))));
-  const ranked = rankLeague(state, groups, month, closedThrough, openDay, false, preview, day);
+  const ranked = rankLeague(state, groups, month, closedThrough, openDay, preview, day);
   return { groups, ranked, medals: [], movements: [], departures: [], boundaryTies: [] };
 }
