@@ -530,6 +530,7 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .play-actions { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 8px; }
 .play-link { min-height: 43px; flex-direction: column; gap: 2px; padding-inline: 5px; text-align: center; }
 .play-link small { max-width: 100%; color: var(--muted); font-size: .73rem; overflow-wrap: anywhere; }
+.play-safari-hint { margin-top: 6px; font-size: .8rem; }
 .daily-summary-note { font-size: .84rem; margin-bottom: 6px; }
 .summary-result { font-size: .68rem; }
 .paste-result-button { width: 100%; min-height: 43px; font-size: 1.05rem; }

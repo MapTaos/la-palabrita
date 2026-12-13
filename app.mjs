@@ -168,6 +168,7 @@ function tiles(word) {
 }
 
 function pasteCard(day, membership, attempt) {
+  const iosWebApp = navigator.standalone === true;
   const summarized = isSummarizedDay(state, state.player, day);
   const canRegister = !attempt && !summarized && membership && openRound(day, state.clock);
   const reason = attempt ? 'Ya has guardado tu resultado de hoy.' :
@@ -176,10 +177,11 @@ function pasteCard(day, membership, attempt) {
     'Tu cuenta no está inscrita para esta jornada.';
   return `<section class="paste-card">
     <div class="play-actions">
-      <a class="button play-link" href="http://lapalabradeldia.com/" target="_blank" rel="noopener">Jugar <small>lapalabradeldia.com</small></a>
+      <a class="button play-link" href="https://lapalabradeldia.com/" target="_blank" rel="noopener"${iosWebApp ? ' aria-describedby="safari-history-hint"' : ''}>Jugar <small>lapalabradeldia.com</small></a>
       <button class="button button-primary paste-result-button" type="button" data-paste-result
       aria-expanded="false" aria-controls="${canRegister ? 'result-form' : 'paste-notice'}"><span aria-hidden="true">📋</span> Pegar resultado</button>
     </div>
+    ${iosWebApp ? '<p class="muted play-safari-hint" id="safari-history-hint">Si falta tu histórico, toca <strong>Abrir en Safari</strong> en la ventana del juego.</p>' : ''}
     ${canRegister ? `<form class="panel paste-form" id="result-form" data-day="${day}" hidden>
       <output class="paste-summary" aria-live="polite"></output>
       <label class="paste-fallback" data-paste-fallback hidden>
