@@ -351,7 +351,7 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
   border-bottom: 1px solid var(--group-line, var(--category-divider));
 }
 .category-table .table-group-heading > th { font-size: .88rem; font-weight: 780; }
-.category-table .category-divider > :is(th, td) { border-top: 2px solid var(--category-divider); }
+.category-table .category-divider > :is(th, td) { border-top: 1px solid var(--category-divider); }
 .category-table .category-name { width: var(--category-name-width); }
 .category-table .category-month-value { width: var(--category-value-width); }
 .category-table .category-month-games { width: 30px; }

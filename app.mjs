@@ -639,10 +639,8 @@ function rangeButtons(source) {
 
 function evolutionTable(months, snapshots, now) {
   const latest = snapshots.at(-1);
-  const ids = new Set(snapshots.flatMap((snapshot) => [...snapshot.keys()]));
-  const groupNumbers = GROUP_SIZES.map((_, index) => index + 1);
-  const rowsByGroup = new Map([...groupNumbers, 0].map((group) => [group, []]));
-  for (const id of ids) rowsByGroup.get(latest.get(id)?.group || 0).push(id);
+  const rowsByGroup = new Map(GROUP_SIZES.map((_, index) => [index + 1, []]));
+  for (const [id, { group }] of latest ?? []) rowsByGroup.get(group)?.push(id);
   const comparePosition = (a, b) => (latest.get(a)?.overallPosition ?? Infinity) -
     (latest.get(b)?.overallPosition ?? Infinity) || nameOf(a).localeCompare(nameOf(b), 'es');
   const playerRow = (id) => `<tr${state.player === id ? ' class="is-self"' : ''}><th class="category-player category-name-cell" scope="row">${playerLink(id)}</th>
@@ -664,8 +662,8 @@ function evolutionTable(months, snapshots, now) {
         <colgroup><col class="category-name"><col class="category-month-value" span="${months.length}"></colgroup>
         <thead><tr><th class="category-player category-name-cell" scope="col">Jugador</th>${months.map((month) =>
           `<th scope="col" title="${capitalize(monthLabel(month))}${month === now ? ' · Provisional' : ''}">${shortMonthLabel(month).replace(/^(\S{3})\S* /, '$1<br>')}${month === now ? '*' : ''}</th>`).join('')}</tr></thead>
-        ${groups.map(([group, players]) => `<tbody${group ? ` data-group="${group}"` : ''}>
-          ${tableGroupHeading(group ? 'Grupo ' + group : 'Sin grupo', months.length)}
+        ${groups.map(([group, players]) => `<tbody data-group="${group}">
+          ${tableGroupHeading('Grupo ' + group, months.length)}
           ${players.sort(comparePosition).map(playerRow).join('')}</tbody>`).join('')}
       </table>
     </div>
