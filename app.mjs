@@ -205,7 +205,7 @@ function pasteCard(day, membership, attempt) {
       <button class="button button-primary paste-result-button" type="button" data-paste-result
       aria-expanded="false" aria-controls="${canRegister ? 'result-form' : 'paste-notice'}"><span aria-hidden="true">📋</span> Pegar resultado</button>
     </div>
-    ${iosWebApp ? '<p class="muted play-safari-hint" id="safari-history-hint">Si falta tu histórico, toca <strong>Abrir en Safari</strong> en la ventana del juego.</p>' : ''}
+    ${iosWebApp ? '<p class="muted play-safari-hint" id="safari-history-hint">Si falta tu histórico, toca <strong>Abrir en Safari</strong> en la ventana del juego o abre el juego desde tu pestaña habitual de Safari.</p>' : ''}
     ${canRegister ? `<form class="panel paste-form" id="result-form" data-day="${day}" hidden>
       <output class="paste-summary" aria-live="polite"></output>
       <label class="paste-fallback" data-paste-fallback hidden>
@@ -432,6 +432,10 @@ function categoryValues(row) {
   return row.categories ? [...resultColumns.map((category) => row.categories[category]), row.played, row.absences] : null;
 }
 
+function tableGroupHeading(label, dataColumns) {
+  return `<tr class="table-group-heading"><th scope="rowgroup" class="category-player category-name-cell">${label}</th><td colspan="${dataColumns}"></td></tr>`;
+}
+
 function categoryTable(data, end, previousDisabled, nextDisabled) {
   const totals = new Map();
   for (let month = firstMonthlyRecord(state); month <= end; month = monthShift(month, 1)) {
@@ -468,7 +472,7 @@ function categoryTable(data, end, previousDisabled, nextDisabled) {
         <thead><tr><th class="category-player category-name-cell" scope="col" rowspan="2">Jugador</th><th scope="colgroup" colspan="9">${monthName}</th>
           <th scope="colgroup" colspan="9" class="period-start">Histórico total</th></tr><tr>${heads()}${heads(true)}</tr></thead>
         ${data.ranked.map((players, group) => `<tbody data-group="${group + 1}">
-          <tr class="category-group"><th scope="rowgroup" class="category-player category-name-cell">Grupo ${group + 1}</th><td colspan="18"></td></tr>
+          ${tableGroupHeading('Grupo ' + (group + 1), 18)}
           ${players.map((row, index) => {
             const divider = index === 3 || (index > 3 && index === players.length - 3);
             return `<tr class="${row.id === state.player ? 'is-self' : ''}${divider ? ' category-divider' : ''}"><th class="category-player category-name-cell" scope="row">${playerLink(row.id)}</th>
@@ -558,7 +562,7 @@ function medalView() {
     </section>
     ${ranking.length ? `<section class="section" aria-labelledby="medal-ranking">
       <div class="section-head"><h2 id="medal-ranking">Medallero histórico</h2></div>
-      <div class="panel table-scroll"><table class="compact-table medal-table"><thead><tr><th scope="col" aria-label="Posición">#</th><th scope="col">Jugador</th><th scope="col">Oro</th><th scope="col">Plata</th><th scope="col">Bronce</th><th scope="col">Total</th></tr></thead>
+      <div class="panel table-scroll"><table class="compact-table medal-table"><thead><tr><th scope="col" aria-label="Posición"></th><th scope="col" aria-label="Jugador"></th>${medalSymbols.map((symbol, index) => `<th scope="col" aria-label="${MEDALS[index]}" title="${MEDALS[index]}"><span aria-hidden="true">${symbol}</span></th>`).join('')}<th scope="col">Total</th></tr></thead>
       <tbody>${ranking.map(({ id, counts, position }) => `<tr><td>${position}</td><td>${playerLink(id)}</td>${counts.map((count) => '<td>' + count + '</td>').join('')}<td class="medal-total">${counts.reduce((sum, count) => sum + count, 0)}</td></tr>`).join('')}</tbody></table></div>
     </section>` : ''}`;
 }
@@ -634,13 +638,20 @@ function rangeButtons(source) {
 }
 
 function evolutionTable(months, snapshots, now) {
-  const historicalOrder = [...snapshots].reverse().flatMap((snapshot) => [...snapshot.keys()]);
   const latest = snapshots.at(-1);
-  const position = (id) => latest?.get(id)?.overallPosition ?? Infinity;
-  const ids = [...new Set(historicalOrder)].sort((a, b) => {
-    const difference = position(a) - position(b);
-    return difference || nameOf(a).localeCompare(nameOf(b), 'es');
-  });
+  const ids = new Set(snapshots.flatMap((snapshot) => [...snapshot.keys()]));
+  const groupNumbers = GROUP_SIZES.map((_, index) => index + 1);
+  const rowsByGroup = new Map([...groupNumbers, 0].map((group) => [group, []]));
+  for (const id of ids) rowsByGroup.get(latest.get(id)?.group || 0).push(id);
+  const comparePosition = (a, b) => (latest.get(a)?.overallPosition ?? Infinity) -
+    (latest.get(b)?.overallPosition ?? Infinity) || nameOf(a).localeCompare(nameOf(b), 'es');
+  const playerRow = (id) => `<tr${state.player === id ? ' class="is-self"' : ''}><th class="category-player category-name-cell" scope="row">${playerLink(id)}</th>
+    ${snapshots.map((snapshot) => {
+      const point = snapshot.get(id);
+      return point?.position == null ? '<td class="muted">—</td>' :
+        `<td data-group="${point.group}" title="Grupo ${point.group} · Puesto general ${point.overallPosition}">${point.overallPosition}</td>`;
+    }).join('')}</tr>`;
+  const groups = [...rowsByGroup].filter(([, players]) => players.length);
   return `<section class="section panel" aria-labelledby="history-heading">
     <div class="table-panel-heading history-heading"><h2 id="history-heading">Histórico de puestos</h2>
       <div class="history-tools">
@@ -653,12 +664,9 @@ function evolutionTable(months, snapshots, now) {
         <colgroup><col class="category-name"><col class="category-month-value" span="${months.length}"></colgroup>
         <thead><tr><th class="category-player category-name-cell" scope="col">Jugador</th>${months.map((month) =>
           `<th scope="col" title="${capitalize(monthLabel(month))}${month === now ? ' · Provisional' : ''}">${shortMonthLabel(month).replace(/^(\S{3})\S* /, '$1<br>')}${month === now ? '*' : ''}</th>`).join('')}</tr></thead>
-        <tbody>${ids.map((id) => `<tr${state.player === id ? ' class="is-self"' : ''}><th class="category-player category-name-cell" scope="row">${playerLink(id)}</th>
-          ${snapshots.map((snapshot) => {
-            const point = snapshot.get(id);
-            return point?.position == null ? '<td class="muted">—</td>' :
-              `<td data-group="${point.group}" title="Grupo ${point.group} · Puesto general ${point.overallPosition}">${point.overallPosition}</td>`;
-          }).join('')}</tr>`).join('')}</tbody>
+        ${groups.map(([group, players]) => `<tbody${group ? ` data-group="${group}"` : ''}>
+          ${tableGroupHeading(group ? 'Grupo ' + group : 'Sin grupo', months.length)}
+          ${players.sort(comparePosition).map(playerRow).join('')}</tbody>`).join('')}
       </table>
     </div>
     ${months.includes(now) ? '<p class="table-hint">* Posición provisional del mes en curso.</p>' : ''}
@@ -843,7 +851,7 @@ function adminView() {
     <h1>Administración</h1></header>
     <div class="admin-grid">
       <section class="panel card" aria-labelledby="word-form-title">
-        <div class="card-top"><div class="card-title">${icon('grid')}<h2 id="word-form-title">Palabra del día</h2></div><span class="pill">#${gameNumber(day)}</span></div>
+        <div class="card-top"><div class="card-title">${icon('grid')}<h2 id="word-form-title" tabindex="-1">Palabra del día</h2></div><span class="pill">#${gameNumber(day)}</span></div>
         <p class="card-desc">Registra la palabra del ${dayLabel(day)} entre las 06:00 de ese día y las 05:59 del día siguiente, hora de Galicia.</p>
         ${wordForm('word-form', day, state.words[day])}
       </section>
@@ -1273,13 +1281,19 @@ main.addEventListener('submit', async (event) => {
       const raw = pastedResults.get(form)?.raw;
       if (!raw) return;
       const day = form.dataset.day;
+      const accountId = session?.user.id;
       parseResult(raw, day);
       const updated = await queryLeague(supabase, 'record_result', { p_day: day, p_shared_result: raw });
-      if (!session) return;
+      if (!accountId || session?.user.id !== accountId) return;
       const attempt = updated.results[day]?.[updated.player];
       if (!attempt) throw new Error('No se ha podido confirmar el registro. Vuelve a intentarlo.');
       replaceSnapshot(updated);
-      render({ focus: '[data-paste-result]' });
+      if (current === 'hoy' && updated.admin && updated.clock.day === day && !updated.words[day]) {
+        jump('admin');
+        main.querySelector('#word-form-title').focus();
+      } else {
+        render({ focus: '[data-paste-result]' });
+      }
       message('Resultado ' + attempt + '/6 guardado.');
     } else if (current === 'admin' && form.dataset.inviteMode) {
       const mode = form.dataset.inviteMode;

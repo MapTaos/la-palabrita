@@ -8,6 +8,7 @@
   --button-line-hover: #879a81;
   --line-soft: #333e52;
   --history-line: #697c6c;
+  --category-divider: #a1afc5;
   --text: #f1f3ec;
   --muted: #a6b0a4;
   --subtle: #879385;
@@ -342,9 +343,15 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .category-table .category-player .player-link { padding: 0; max-width: 100%; white-space: nowrap; }
 .category-table .player-link > span:last-child { overflow: hidden; text-overflow: ellipsis; }
 .category-table .player-link .avatar { display: none; }
-.category-table .category-group :is(th, td) { background: var(--group-fill); color: var(--group-ink); padding-block: 4px; border-top-color: var(--group-line); }
-.category-table .category-group > .category-name-cell { background: var(--group-fill); }
-.category-table .category-divider > :is(th, td) { border-top: 2px solid var(--group-line); }
+.category-table tbody .table-group-heading > :is(th, td) {
+  background: var(--group-fill, var(--table-head));
+  color: var(--group-ink, var(--text));
+  padding-block: 6px;
+  border-top: 3px solid var(--group-line, var(--category-divider));
+  border-bottom: 1px solid var(--group-line, var(--category-divider));
+}
+.category-table .table-group-heading > th { font-size: .88rem; font-weight: 780; }
+.category-table .category-divider > :is(th, td) { border-top: 2px solid var(--category-divider); }
 .category-table .category-name { width: var(--category-name-width); }
 .category-table .category-month-value { width: var(--category-value-width); }
 .category-table .category-month-games { width: 30px; }
@@ -408,6 +415,7 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
   --bg: #f2f6ef; --surface: #fff; --surface-raised: #edf2eb;
   --line: #c5d0c1; --line-soft: #dce4d8; --text: #192419;
   --history-line: #839487;
+  --category-divider: #576579;
   --button-line: #7a8a74; --button-line-hover: #60755a;
   --muted: #51624e; --subtle: #61705e; --accent: #285e22;
   --accent-strong: #214d1b; --accent-bg: #e1efd9; --danger: #a52929;
