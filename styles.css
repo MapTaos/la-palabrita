@@ -496,7 +496,7 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .auth-form .field-input { display: block; width: 100%; margin-top: 5px; }
 .auth-form .button-primary { justify-self: start; }
 .auth-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.auth-hint { font-size: .86rem; }
+.auth-hint { margin-top: 5px; font-size: .86rem; }
 .recovery-dialog { width: min(430px, calc(100% - 32px)); margin: auto; color: var(--text); }
 .recovery-dialog::backdrop { background: #0b0f18b3; }
 

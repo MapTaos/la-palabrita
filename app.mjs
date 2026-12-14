@@ -1359,10 +1359,12 @@ function renderAccess(error = '', loading = false, { recover = false, email = ''
       <label class="field-label" for="password-email">Correo electrónico
         <input id="password-email" class="field-input" type="email" name="email" value="${escape(session.user.email ?? '')}" autocomplete="username" readonly>
       </label>
-      <p class="auth-hint muted" id="password-requirements">Usa al menos ${MIN_PASSWORD_LENGTH} caracteres. Puedes usar letras, números y símbolos.</p>
-      <label class="field-label" for="new-password">Nueva contraseña
-        <input id="new-password" class="field-input" type="password" name="password" autocomplete="new-password" minlength="${MIN_PASSWORD_LENGTH}" aria-describedby="password-requirements password-error" required>
-      </label>
+      <div>
+        <label class="field-label" for="new-password">Nueva contraseña</label>
+        <input id="new-password" class="field-input" type="password" name="password" autocomplete="new-password"
+          minlength="${MIN_PASSWORD_LENGTH}" placeholder="Mínimo ${MIN_PASSWORD_LENGTH} caracteres" aria-describedby="password-requirements password-error" required>
+        <p class="auth-hint muted" id="password-requirements">Usa al menos ${MIN_PASSWORD_LENGTH} caracteres. Puedes usar mayúsculas, minúsculas, números y símbolos.</p>
+      </div>
       <label class="field-label" for="confirm-password">Repite la contraseña
         <input id="confirm-password" class="field-input" type="password" name="confirmation" autocomplete="new-password" minlength="${MIN_PASSWORD_LENGTH}" aria-describedby="password-error" required>
       </label>
