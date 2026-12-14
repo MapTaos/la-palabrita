@@ -495,6 +495,10 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .auth-form { display: grid; gap: 12px; margin-top: 16px; }
 .auth-form .field-input { display: block; width: 100%; margin-top: 5px; }
 .auth-form .button-primary { justify-self: start; }
+.auth-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.auth-hint { font-size: .86rem; }
+.recovery-dialog { width: min(430px, calc(100% - 32px)); margin: auto; color: var(--text); }
+.recovery-dialog::backdrop { background: #0b0f18b3; }
 
 .chart .archive-gridline { stroke: var(--line); stroke-width: 1; }
 

@@ -37,6 +37,9 @@ const navItems = [
   ['medallas', 'Medallas', 'award']
 ];
 const THEME_STORAGE = 'la-palabra-del-dia-tema';
+const RECOVERY_REDIRECT = 'https://maptaos.github.io/la-palabrita/';
+const MIN_PASSWORD_LENGTH = 8;
+const RECOVERY_LINK_ERROR = 'Este enlace ya no es válido. Puedes solicitar uno nuevo.';
 const dateDisplay = (day) => day.split('-').reverse().join('/');
 const resultColumns = ['1', '2', '3', '4', '5', '6', 'X'];
 const main = document.getElementById('main');
@@ -60,7 +63,8 @@ let toastTimer;
 let supabase;
 let session;
 let backTo = history.state?.backTo ?? null;
-let passwordSetup = /(?:^|[#&])type=(?:invite|recovery)(?:&|$)/.test(location.hash);
+let authLink = readAuthLink();
+let passwordSetup = null;
 let working = false;
 let pastWordDay = null;
 let playerAccess = null;
@@ -69,6 +73,22 @@ let playerAccessError = '';
 function route() {
   const value = location.hash.slice(1);
   return value === 'ayuda' || value === 'admin' || navItems.some(([id]) => id === value) ? value : 'hoy';
+}
+
+function readAuthLink() {
+  const hash = new URLSearchParams(location.hash.slice(1));
+  const query = new URLSearchParams(location.search);
+  const type = hash.get('type') ?? query.get('type');
+  const error = hash.get('error') ?? hash.get('error_code') ?? query.get('error') ?? query.get('error_code');
+  return type === 'invite' || type === 'recovery' || error ? { type, error, token: hash.get('access_token') } : null;
+}
+
+function setPasswordSetup(type) {
+  passwordSetup = type;
+  const entry = { ...history.state };
+  if (type && session) entry.passwordSetup = { type, accountId: session.user.id };
+  else delete entry.passwordSetup;
+  history.replaceState(entry, '');
 }
 
 function message(text) {
@@ -119,7 +139,10 @@ function accountMenu() {
     <summary aria-label="Cuenta de ${name}">
       ${icon('user')}
     </summary>
-    <div class="account-menu"><button class="account-item" type="button" data-sign-out>Cerrar sesión</button></div>
+    <div class="account-menu">
+      <button class="account-item" type="button" data-request-recovery>Restablecer contraseña</button>
+      <button class="account-item" type="button" data-sign-out>Cerrar sesión</button>
+    </div>
   </details>`;
 }
 
@@ -945,6 +968,26 @@ document.addEventListener('click', async (event) => {
     if (!working) await startConnection();
     return;
   }
+  if (target.hasAttribute('data-request-recovery')) {
+    if (working) return;
+    if (menu?.contains(target) && state && session) openRecoveryDialog(menu);
+    else {
+      renderAccess('', false, { recover: true, email: main.querySelector('#login-form [name="email"]')?.value });
+      main.querySelector('#recovery-email').focus();
+    }
+    return;
+  }
+  if (target.hasAttribute('data-close-recovery')) {
+    if (working) return;
+    const dialog = target.closest('dialog');
+    if (dialog) dialog.close();
+    else if (session) await startConnection();
+    else {
+      renderAccess('', false, { email: target.form.elements.email.value });
+      main.querySelector('#login-form [name="email"]').focus();
+    }
+    return;
+  }
   const { period, step, evolve, range, playerFilter, selectGroup, departure } = target.dataset;
   if (period) {
     adjustPeriod(period, Number(step), target.closest('.calendar-controls').dataset.periodSource);
@@ -1216,12 +1259,14 @@ async function saveEnteredWord(button) {
 main.addEventListener('submit', async (event) => {
   const form = event.target;
   event.preventDefault();
-  if (working || form.hasAttribute('data-word-form')) return;
+  if (working || form.hasAttribute('data-word-form') || form.dataset.recoverySent) return;
   working = true;
   const submit = form.querySelector('button[type="submit"]');
   if (submit) submit.disabled = true;
   try {
-    if (form.id === 'login-form' || form.id === 'password-form') {
+    if (form.id === 'recovery-form') {
+      await requestPasswordRecovery(form);
+    } else if (form.id === 'login-form' || form.id === 'password-form') {
       await submitAccount(form);
     } else if (form.id === 'result-form') {
       const raw = pastedResults.get(form)?.raw;
@@ -1246,7 +1291,7 @@ main.addEventListener('submit', async (event) => {
     issue(form, error);
   } finally {
     working = false;
-    if (submit) submit.disabled = form.id === 'result-form' && !pastedResults.get(form)?.raw;
+    if (submit) submit.disabled = Boolean(form.dataset.recoverySent) || (form.id === 'result-form' && !pastedResults.get(form)?.raw);
   }
 });
 
@@ -1270,22 +1315,66 @@ window.addEventListener('storage', (event) => {
   }
 });
 
-function renderAccess(error = '', loading = false) {
+function recoveryForm(email = '', locked = false) {
+  return `<form id="recovery-form" class="auth-form">
+    <label class="field-label" for="recovery-email">Correo electrónico
+      <input id="recovery-email" class="field-input" type="email" name="email" autocomplete="username" value="${escape(email)}" ${locked ? 'readonly' : 'required'}>
+    </label>
+    <p class="form-error" role="alert" hidden></p>
+    <p class="muted" role="status" hidden></p>
+    <div class="auth-actions">
+      <button class="button button-primary" type="submit">Enviar enlace</button>
+      <button class="button button-text" type="button" data-close-recovery>${locked ? 'Cerrar' : 'Volver a iniciar sesión'}</button>
+    </div>
+  </form>`;
+}
+
+function openRecoveryDialog(menu) {
+  if (!session.user.email) {
+    message('No hay un correo asociado a esta cuenta.');
+    return;
+  }
+  menu.open = false;
+  main.insertAdjacentHTML('beforeend', `<dialog class="panel card recovery-dialog" aria-labelledby="recovery-title">
+    <h2 id="recovery-title">Restablecer contraseña</h2>${recoveryForm(session.user.email, true)}</dialog>`);
+  const dialog = main.querySelector('.recovery-dialog');
+  dialog.addEventListener('close', () => {
+    dialog.remove();
+    menu.querySelector('summary')?.focus();
+  }, { once: true });
+  dialog.showModal();
+}
+
+function renderAccess(error = '', loading = false, { recover = false, email = '' } = {}) {
   navigation.hidden = true;
   navigation.innerHTML = '';
   account.innerHTML = `<button class="button button-icon theme-button" type="button" id="theme-button" data-theme-toggle></button>`;
   updateThemeButton();
   const failure = error ? '<p class="form-error" role="alert">' + escape(error) + '</p>' : '';
   let content = '<p class="muted" role="status">Conectando con la liga…</p>';
+  let title = 'LaPalabrita';
   if (!loading && session && passwordSetup) {
+    title = passwordSetup === 'invite' ? 'Crea tu contraseña' : 'Nueva contraseña';
     content = `<form id="password-form" class="auth-form">
-      <label class="field-label">Crea tu contraseña
-        <input class="field-input" type="password" name="password" autocomplete="new-password" minlength="8" required>
+      <label class="field-label" for="password-email">Correo electrónico
+        <input id="password-email" class="field-input" type="email" name="email" value="${escape(session.user.email ?? '')}" autocomplete="username" readonly>
       </label>
-      <p class="form-error" role="alert" hidden></p>
-      <button class="button button-primary" type="submit">Guardar contraseña</button>
-      <button class="button button-text" type="button" data-sign-out>Salir</button>
+      <p class="auth-hint muted" id="password-requirements">Usa al menos ${MIN_PASSWORD_LENGTH} caracteres. Puedes usar letras, números y símbolos.</p>
+      <label class="field-label" for="new-password">Nueva contraseña
+        <input id="new-password" class="field-input" type="password" name="password" autocomplete="new-password" minlength="${MIN_PASSWORD_LENGTH}" aria-describedby="password-requirements password-error" required>
+      </label>
+      <label class="field-label" for="confirm-password">Repite la contraseña
+        <input id="confirm-password" class="field-input" type="password" name="confirmation" autocomplete="new-password" minlength="${MIN_PASSWORD_LENGTH}" aria-describedby="password-error" required>
+      </label>
+      <p class="form-error" id="password-error" role="alert" hidden></p>
+      <div class="auth-actions">
+        <button class="button button-primary" type="submit">Guardar contraseña</button>
+        <button class="button button-text" type="button" data-sign-out>Salir</button>
+      </div>
     </form>`;
+  } else if (!loading && recover) {
+    title = 'Restablecer contraseña';
+    content = failure + recoveryForm(email);
   } else if (!loading && session) {
     content = failure + '<div class="actions"><button type="button" class="button" data-connect>Volver a intentar</button><button type="button" class="button button-text" data-sign-out>Cerrar sesión</button></div>';
   } else if (!loading && !supabase) {
@@ -1294,16 +1383,19 @@ function renderAccess(error = '', loading = false) {
     content = `<p class="muted">Entra con la cuenta de tu invitación.</p>${failure}
       <form id="login-form" class="auth-form">
         <label class="field-label">Correo electrónico
-          <input class="field-input" type="email" name="email" autocomplete="username" required>
+          <input class="field-input" type="email" name="email" value="${escape(email)}" autocomplete="username" required>
         </label>
         <label class="field-label">Contraseña
           <input class="field-input" type="password" name="password" autocomplete="current-password" required>
         </label>
         <p class="form-error" role="alert" hidden></p>
-        <button class="button button-primary" type="submit">Entrar en la liga</button>
+        <div class="auth-actions">
+          <button class="button button-primary" type="submit">Entrar en la liga</button>
+          <button class="button button-text" type="button" data-request-recovery>¿Has olvidado tu contraseña?</button>
+        </div>
       </form>`;
   }
-  main.innerHTML = `<section class="panel card auth-card" aria-labelledby="auth-title"><h1 id="auth-title">LaPalabrita</h1>${content}</section>`;
+  main.innerHTML = `<section class="panel card auth-card" aria-labelledby="auth-title"><h1 id="auth-title">${title}</h1>${content}</section>`;
 }
 
 function replaceSnapshot(snapshot, archive = state?.archive ?? null) {
@@ -1334,22 +1426,43 @@ async function startConnection() {
       supabase.auth.onAuthStateChange((event, nextSession) => {
         const previousAccount = session?.user.id;
         session = nextSession;
+        if (event === 'PASSWORD_RECOVERY' && session) {
+          setPasswordSetup('recovery');
+          state = null;
+          if (!working) renderAccess();
+        }
         if (event === 'SIGNED_IN' && state && previousAccount !== session?.user.id) {
           window.location.reload();
         }
-        if (event === 'PASSWORD_RECOVERY') passwordSetup = true;
         if (event === 'SIGNED_OUT') {
           state = null;
           playerAccess = null;
           playerAccessError = '';
-          passwordSetup = false;
+          setPasswordSetup(null);
           renderAccess();
         }
       });
     }
     const { data, error } = await supabase.auth.getSession();
-    if (error) throw new Error('No se pudo recuperar tu sesión. Vuelve a intentarlo.');
-    session = data.session;
+    if (error && !authLink) throw new Error('No se pudo recuperar tu sesión. Vuelve a intentarlo.');
+    session = data?.session ?? null;
+    if (authLink) {
+      const { token, type, error: linkFailure } = authLink;
+      authLink = null;
+      const url = new URL(location.href);
+      const hash = new URLSearchParams(url.hash.slice(1));
+      if (['access_token', 'type', 'error', 'error_code'].some((key) => hash.has(key))) url.hash = '';
+      for (const key of ['code', 'type', 'error', 'error_code', 'error_description']) url.searchParams.delete(key);
+      history.replaceState(history.state, '', url.href);
+      if (error || linkFailure || !session || !(passwordSetup || (token && session.access_token === token))) {
+        setPasswordSetup(null);
+        renderAccess(RECOVERY_LINK_ERROR, false, { recover: true });
+        return;
+      }
+      setPasswordSetup(type === 'invite' ? 'invite' : 'recovery');
+    } else if (session?.user.id && history.state?.passwordSetup?.accountId === session.user.id) {
+      passwordSetup = history.state.passwordSetup.type;
+    }
     if (!session || passwordSetup) renderAccess();
     else {
       const accountId = session.user.id;
@@ -1363,11 +1476,56 @@ async function startConnection() {
   } finally { working = false; }
 }
 
+async function requestPasswordRecovery(form) {
+  const email = form.closest('dialog') ? session?.user.email : form.elements.email.value.trim();
+  if (!email) throw new Error('Introduce el correo de tu cuenta.');
+  form.querySelector('.form-error').hidden = true;
+  const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: RECOVERY_REDIRECT });
+  if (error && error.code !== 'user_not_found') {
+    const limited = error.status === 429 || ['over_email_send_rate_limit', 'over_request_rate_limit'].includes(error.code);
+    throw new Error(limited ? 'Se han solicitado demasiados enlaces. Espera un poco antes de volver a intentarlo.' :
+      'No se pudo solicitar el enlace. Inténtalo más tarde.');
+  }
+  const status = form.querySelector('[role="status"]');
+  status.textContent = 'Si el correo está registrado, recibirás un enlace para crear una nueva contraseña.';
+  status.hidden = false;
+  form.elements.email.readOnly = true;
+  form.dataset.recoverySent = 'true';
+}
+
+function passwordSaveError(error) {
+  if (error.code === 'same_password') return 'Elige una contraseña distinta de la anterior.';
+  if (error.code !== 'weak_password') return 'No se pudo guardar la contraseña. Inténtalo de nuevo.';
+  const minimum = /at least (\d+) characters/u.exec(error.message)?.[1];
+  const groups = /one character of each: (.+?)\.(?:\s+Password|$)/u.exec(error.message)?.[1];
+  const hints = [];
+  if (minimum) hints.push(`Usa al menos ${minimum} caracteres.`);
+  if (groups) hints.push(`Incluye al menos un carácter de cada grupo (${groups}).`);
+  if (error.reasons?.includes('pwned')) hints.push('Elige otra contraseña. Esta se ha encontrado en filtraciones.');
+  return hints.join(' ') || 'Elige una contraseña que cumpla los requisitos de seguridad.';
+}
+
 async function submitAccount(form) {
   if (form.id === 'password-form') {
-    const { error } = await supabase.auth.updateUser({ password: form.elements.password.value });
-    if (error) throw new Error('No se pudo guardar la contraseña. Comprueba los requisitos o pide una nueva invitación.');
-    passwordSetup = false;
+    const password = form.elements.password.value;
+    if ([...password].length < MIN_PASSWORD_LENGTH) throw new Error(`Usa al menos ${MIN_PASSWORD_LENGTH} caracteres.`);
+    if (password !== form.elements.confirmation.value) throw new Error('Las contraseñas no coinciden.');
+    if (!session || !passwordSetup) {
+      renderAccess(RECOVERY_LINK_ERROR, false, { recover: true });
+      return;
+    }
+    form.querySelector('.form-error').hidden = true;
+    const { error } = await supabase.auth.updateUser({ password });
+    if (error) {
+      if (['session_not_found', 'refresh_token_not_found', 'otp_expired'].includes(error.code)) {
+        setPasswordSetup(null);
+        renderAccess(RECOVERY_LINK_ERROR, false, { recover: true, email: form.elements.email.value });
+        return;
+      }
+      throw new Error(passwordSaveError(error));
+    }
+    setPasswordSetup(null);
+    message('Contraseña guardada.');
   } else {
     const { error } = await supabase.auth.signInWithPassword({
       email: form.elements.email.value.trim(),
@@ -1418,12 +1576,12 @@ async function submitInvitation(input) {
 }
 
 async function refreshSnapshot() {
-  const pasteOpen = () => main.querySelector(':is(#result-form, #paste-notice):not([hidden]), [data-invite-mode]:focus-within');
-  if (document.hidden || !state || !session || working || pasteOpen()) return;
+  const editing = () => main.querySelector(':is(#result-form, #paste-notice):not([hidden]), [data-invite-mode]:focus-within, .recovery-dialog[open]');
+  if (document.hidden || !state || !session || working || editing()) return;
   const previous = state;
   try {
     const updated = await queryLeague(supabase);
-    if (!working && state === previous && !pasteOpen()) {
+    if (!working && state === previous && !editing()) {
       replaceSnapshot(updated);
       render();
     }
