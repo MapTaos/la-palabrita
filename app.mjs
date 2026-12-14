@@ -39,6 +39,7 @@ const navItems = [
 const THEME_STORAGE = 'la-palabra-del-dia-tema';
 const RECOVERY_REDIRECT = 'https://maptaos.github.io/la-palabrita/';
 const MIN_PASSWORD_LENGTH = 8;
+const PASSWORD_CHARACTER_HINT = 'Puedes usar mayúsculas, minúsculas, números y símbolos.';
 const RECOVERY_LINK_ERROR = 'Este enlace ya no es válido. Puedes solicitar uno nuevo.';
 const dateDisplay = (day) => day.split('-').reverse().join('/');
 const resultColumns = ['1', '2', '3', '4', '5', '6', 'X'];
@@ -1363,7 +1364,7 @@ function renderAccess(error = '', loading = false, { recover = false, email = ''
         <label class="field-label" for="new-password">Nueva contraseña</label>
         <input id="new-password" class="field-input" type="password" name="password" autocomplete="new-password"
           minlength="${MIN_PASSWORD_LENGTH}" placeholder="Mínimo ${MIN_PASSWORD_LENGTH} caracteres" aria-describedby="password-requirements password-error" required>
-        <p class="auth-hint muted" id="password-requirements">Usa al menos ${MIN_PASSWORD_LENGTH} caracteres. Puedes usar mayúsculas, minúsculas, números y símbolos.</p>
+        <p class="auth-hint muted" id="password-requirements">Usa al menos ${MIN_PASSWORD_LENGTH} caracteres. ${PASSWORD_CHARACTER_HINT}</p>
       </div>
       <label class="field-label" for="confirm-password">Repite la contraseña
         <input id="confirm-password" class="field-input" type="password" name="confirmation" autocomplete="new-password" minlength="${MIN_PASSWORD_LENGTH}" aria-describedby="password-error" required>
@@ -1387,9 +1388,12 @@ function renderAccess(error = '', loading = false, { recover = false, email = ''
         <label class="field-label">Correo electrónico
           <input class="field-input" type="email" name="email" value="${escape(email)}" autocomplete="username" required>
         </label>
-        <label class="field-label">Contraseña
-          <input class="field-input" type="password" name="password" autocomplete="current-password" required>
-        </label>
+        <div>
+          <label class="field-label" for="login-password">Contraseña</label>
+          <input id="login-password" class="field-input" type="password" name="password" autocomplete="current-password"
+            aria-describedby="login-password-hint" required>
+          <p class="auth-hint muted" id="login-password-hint">Al crear una contraseña, usa al menos ${MIN_PASSWORD_LENGTH} caracteres. ${PASSWORD_CHARACTER_HINT}</p>
+        </div>
         <p class="form-error" role="alert" hidden></p>
         <div class="auth-actions">
           <button class="button button-primary" type="submit">Entrar en la liga</button>
