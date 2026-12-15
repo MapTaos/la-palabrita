@@ -589,14 +589,18 @@ function shortMonthLabel(month) {
 
 function chartView(months, series, now, groupSizes, overallMax) {
   if (!series.length) return '<p class="empty">Selecciona al menos un jugador para ver su evolución.</p>';
-  const width = Math.max(300, months.length * 33 + 45);
   const height = 345;
   const left = 33;
   const right = 18;
   const top = 14;
-  const bottom = 37;
+  const bottom = 45;
+  const monthGap = 24;
+  const monthSpan = Math.max(0, months.length - 1) * monthGap;
+  const width = Math.max(215, left + monthSpan + right + 32);
+  const firstPoint = (left + width - right - monthSpan) / 2;
+  const axisLabelY = height - bottom + 10;
   const laneHeight = (height - top - bottom) / groupSizes.length;
-  const x = (index) => months.length === 1 ? (left + width - right) / 2 : left + 15 + index * (width - left - right - 15) / (months.length - 1);
+  const x = (index) => firstPoint + index * monthGap;
   const y = ({ group, position, overallPosition }) => overallMax
     ? top + 8 + (overallPosition - 1) * (height - top - bottom - 16) / (overallMax - 1)
     : top + (group - 1) * laneHeight + 17 + (position - 1) * (laneHeight - 34) / (groupSizes[group - 1] - 1);
@@ -636,7 +640,8 @@ function chartView(months, series, now, groupSizes, overallMax) {
       }).join('')}
       ${currentIndex < 0 ? '' : `<line class="provisional" x1="${x(currentIndex)}" y1="${top}" x2="${x(currentIndex)}" y2="${height - bottom}"/>`}
       ${traces}
-      ${months.map((month, index) => `<text x="${x(index)}" y="${height - 13}" text-anchor="middle">${shortMonthLabel(month)}</text>`).join('')}
+      ${months.map((month, index) => `<text class="chart-month" x="${x(index)}" y="${axisLabelY}" text-anchor="end"
+        transform="rotate(-55 ${x(index)} ${axisLabelY})">${shortMonthLabel(month)}</text>`).join('')}
     </svg></div>
     <p class="chart-selection" role="status" hidden></p>
     <div class="legend">${series.map(({ id }) => `<span><i style="--color:${playerColor(id)}"></i>${playerName(id)}</span>`).join('')}</div>`;

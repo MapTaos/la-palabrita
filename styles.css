@@ -24,6 +24,8 @@
   --best-fill: #284c5c;
   --best-text: #d9f3ff;
   --inactive-fill: #432b2b;
+  --promotion-fill: #293632; --promotion-ink: #c1d5b3; --promotion-line: #5e7d61;
+  --relegation-fill: #3b3028; --relegation-ink: #ebc49c; --relegation-line: #957455;
   --g1-ink: #d0f4ad; --g1-fill: #294b29; --g1-line: #6f9e52;
   --g2-ink: #c5e8ff; --g2-fill: #244b75; --g2-line: #649cce;
   --g3-ink: #ffe196; --g3-fill: #604419; --g3-line: #b38740;
@@ -63,7 +65,7 @@ small { font-size: .81rem; }
 .site-header { border-bottom: 1px solid var(--line-soft); background: #171d2be8; }
 .header-inner, .page { width: min(1080px, calc(100% - 64px)); margin-inline: auto; }
 .header-inner { min-height: 72px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.brand { display: inline-flex; align-items: center; gap: 12px; font-weight: 720; font-size: 1.13rem; letter-spacing: -.045em; white-space: nowrap; }
+.brand { display: inline-flex; align-items: center; gap: 12px; font-weight: 720; font-size: clamp(1.25rem, 5vw, 1.55rem); letter-spacing: -.045em; white-space: nowrap; }
 .brand-mark { display: grid; grid-template-columns: repeat(2, 7px); gap: 3px; padding: 7px; border: 1px solid #3a4e30; border-radius: 8px; background: #222c1d; }
 .brand-mark i { width: 7px; height: 7px; border-radius: 1.5px; background: #7f9f65; }
 .brand-mark i:first-child, .brand-mark i:last-child { background: var(--accent); }
@@ -294,8 +296,8 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .history-tools .group-tag { min-width: 24px; min-height: 24px; padding: 2px 3px; font-size: .73rem; }
 .history-tools .range .button { padding-inline: 4px; font-size: .76rem; }
 .zone-badge { width: 25px; height: 25px; display: inline-grid; place-items: center; font-size: .96rem; font-weight: 750; border-radius: 5px; background: var(--surface-raised); color: var(--muted); }
-.zone-badge[data-zone="up"] { background: var(--g1-fill); color: var(--g1-ink); }
-.zone-badge[data-zone="down"] { background: var(--g4-fill); color: var(--g4-ink); }
+.zone-badge[data-zone="up"] { background: var(--promotion-fill); color: var(--promotion-ink); }
+.zone-badge[data-zone="down"] { background: var(--relegation-fill); color: var(--relegation-ink); }
 .zone-badge[data-zone="medal"] { background: var(--g3-fill); }
 .compact-table { font-size: .83rem; line-height: 1.2; }
 .compact-table :is(th, td) { height: 29px; padding: 2px 8px; }
@@ -421,6 +423,9 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
   --accent-strong: #214d1b; --accent-bg: #e1efd9; --danger: #a52929;
   --session-name: #006175; --table-head: #dfe7dc; --row-hover: #e3ebe0; --row-self: #dcecf0;
   --best-fill: #d4edf8; --best-text: #134d6d; --inactive-fill: #fbe8e8;
+  --promotion-fill: #d4e2d0; --promotion-ink: #35572f; --promotion-line: #829b75;
+  --relegation-fill: var(--inactive-fill); --relegation-ink: var(--g4-ink); --relegation-line: var(--danger);
+  --stay-fill: #dfe3e6; --stay-ink: #42505a; --stay-line: #9aa5ae;
   --g1-ink: #2b4d21; --g1-fill: #c2dcb2; --g1-line: #769964;
   --g2-ink: #1d4168; --g2-fill: #b7d4ee; --g2-line: #658db5;
   --g3-ink: #584000; --g3-fill: #edd083; --g3-line: #ac8540;
@@ -466,7 +471,7 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 @media (max-width: 510px) {
   .header-inner, .page { width: calc(100% - 26px); }
   .header-inner { position: relative; gap: 9px; }
-  .brand { font-size: 1rem; gap: 7px; }
+  .brand { gap: 7px; }
   .account { gap: 0; }
   .brand-mark { padding: 5px; }
   h1 { font-size: clamp(2.4rem, 10vw, 3.2rem); }
@@ -523,9 +528,11 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .group-card > .standings-group-heading { background: var(--group-fill); color: var(--group-ink); border-bottom: 1px solid var(--group-line); }
 .group-card > .standings-group-heading:hover { background: var(--group-fill); color: var(--group-ink); }
 .group-card > .standings-group-heading .icon { color: var(--group-ink); }
-.standings-table tr[data-month-zone="up"] { --zone-fill: var(--g1-fill); --zone-line: var(--g1-line); }
-.standings-table tr[data-month-zone="down"] { --zone-fill: var(--inactive-fill); --zone-line: var(--danger); }
+.standings-table tr[data-month-zone="up"] { --zone-fill: var(--promotion-fill); --zone-line: var(--promotion-line); }
+.standings-table tr[data-month-zone="down"] { --zone-fill: var(--relegation-fill); --zone-line: var(--relegation-line); }
 .standings-table tr[data-month-zone="medal"] { --zone-fill: var(--g3-fill); --zone-line: var(--g3-line); }
+:root[data-theme="light"] .standings-table tr[data-month-zone="stay"] { --zone-fill: var(--stay-fill); --zone-line: var(--stay-line); }
+:root[data-theme="light"] .zone-badge[data-zone="stay"] { background: var(--stay-fill); color: var(--stay-ink); }
 .standings-table tr[data-month-zone] { background: var(--zone-fill, transparent); }
 .standings-table tr[data-month-zone]:hover { background: var(--zone-fill, var(--row-hover)); }
 .standings-table tr[data-month-zone] td:first-child { border-inline-start: 3px solid var(--zone-line, transparent); }
@@ -589,6 +596,8 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .medal-table { table-layout: fixed; }
 .medal-table :is(th, td):first-child { width: 34px; }
 .medal-table :is(th, td):nth-child(n + 3) { width: clamp(38px, 13vw, 92px); padding-inline: 3px; text-align: center; }
+.medal-table thead th:nth-child(n + 3) { color: var(--text); font-size: .94rem; font-weight: 750; }
+.medal-table thead th span { font-size: 1.16rem; }
 
 @media (max-width: 510px) {
   .medal-table :is(th, td):first-child { width: 25px; }
