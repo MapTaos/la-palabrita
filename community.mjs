@@ -75,7 +75,6 @@ export function createCommunity({ request, onStatus, canOpenNotice, notify, esca
         <div class="actions"><button type="submit" class="button button-primary">Publicar aviso</button></div>
       </form>
       ${notice ? `<div class="actions">
-        <button type="button" class="button" data-community="reset">Reiniciar aviso</button>
         <button type="button" class="button" data-community="deactivate">Desactivar aviso</button>
       </div>` : ''}</details>` : '';
     display('Avisos', message + adminForm, notice ? 'Cerrar aviso' : 'Cerrar');
@@ -213,10 +212,8 @@ export function createCommunity({ request, onStatus, canOpenNotice, notify, esca
       void run(button, (context) => showThread(button.dataset.report, context));
     } else if (action === 'reports') {
       void run(button, (context) => showReports(context));
-    } else if (action === 'reset' || action === 'deactivate') {
-      const prompt = action === 'reset' ? '¿Volver a mostrar el aviso como nuevo a todos los jugadores?' :
-        '¿Desactivar el aviso actual?';
-      if (window.confirm(prompt)) void run(button, (context) => manageNotice(action, context));
+    } else if (action === 'deactivate' && window.confirm('¿Desactivar el aviso actual?')) {
+      void run(button, (context) => manageNotice(action, context));
     }
   });
   dialog.addEventListener('submit', (event) => {

@@ -5,7 +5,7 @@ import {
   validDay, wordStatistics
 } from './league.mjs?v=20261215-1';
 import { connectSupabase, inviteLeaguePlayer, queryHistory, queryLeague } from './supabase.mjs?v=20261211-4';
-import { createCommunity } from './community.mjs?v=20261215-1';
+import { createCommunity } from './community.mjs?v=20261215-2';
 
 const icons = {
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
@@ -344,7 +344,7 @@ function groupTable(rows, group, title, options) {
   const counts = day ? '<col class="col-count">' : '<col class="col-games"><col class="col-misses">';
   return `<table class="compact-table standings-table ${day ? 'daily-table' : 'monthly-table'}" aria-label="${title}">
     <colgroup><col class="col-place"><col>${counts}<col class="col-avg"><col class="col-zone"></colgroup>
-    <thead><tr><th scope="col" aria-label="Posición">#</th><th scope="col">Jugador</th>${fields}</tr></thead>
+    <thead><tr><th scope="col" aria-label="Posición"></th><th scope="col" aria-label="Jugador"></th>${fields}</tr></thead>
     <tbody>${tableRows(rows, group, options)}</tbody>
   </table>`;
 }
@@ -614,7 +614,7 @@ function wordsView() {
         <th scope="col"${wordOrder === 'date' ? ' aria-sort="descending"' : ''}>Fecha</th></tr></thead>
       <tbody>${entries.map(({ word, day }) => `<tr><th scope="row">${word}</th><td><time datetime="${day}">${dateDisplay(day)}</time></td></tr>`).join('')}</tbody></table></div>`;
   }
-  return `<header class="words-header"><h1>Palabras</h1>${wordControls}</header>${content}`;
+  return `<header class="words-header"><h1>Palabras</h1><p class="muted">Datos desde agosto de 2024</p>${wordControls}</header>${content}`;
 }
 
 
