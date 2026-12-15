@@ -264,31 +264,36 @@ function monthlyZones(data, month, day = monthEnd(month)) {
   }));
 }
 
-function tableRows(rows, group, day, previous, zones) {
+function lockedScore(label) {
+  return `<span class="result-hidden" role="img" aria-label="${label}">${icon('lock')}</span>`;
+}
+
+function tableRows(rows, group, { day, previous, zones, showScores }) {
   const daily = Boolean(day);
-  const visible = daily && canSeeRound(state, day);
   return rows.map((row) => {
     const player = row.id;
     const marker = zones?.get(player);
     const mine = player === state.player;
+    const visible = showScores || mine;
+    const average = visible ? averageLabel(row.average) : lockedScore('Media oculta');
     let specificCells;
     if (daily) {
-      const result = (visible || mine) ? readResult(state, player, day) : null;
+      const result = visible ? readResult(state, player, day) : null;
       const before = previous?.ranked[group - 1]?.find((item) => item.id === player);
       const comparable = before?.overallPosition != null && row.overallPosition != null;
       const change = comparable ? before.overallPosition - row.overallPosition : 0;
-      const hasHiddenResult = !visible && !mine && (state.players
-        ? state.dailyPreview?.[player]?.hasPlayed ?? !state.dailyPreview
-        : Boolean(readResult(state, player, day)));
-      const resultText = hasHiddenResult ? '<span class="result-hidden" aria-label="Resultado oculto">' + icon('lock') + '</span>' :
+      const hasHiddenResult = !visible && (state.dailyPreview?.[player]?.hasPlayed ?? !state.dailyPreview);
+      const resultText = hasHiddenResult ? lockedScore('Resultado oculto') :
         result ? '<span class="result-cell ' + (result === 'X' ? 'fail' : '') + '">' + result + '/6</span>' :
         isSummarizedDay(state, player, day) ? '<span class="muted summary-result" title="Incluido en el resumen mensual" aria-label="Incluido en el resumen mensual">Resumen</span>' :
         '<span class="muted">Falta</span>';
       const changeText = change ? `<span class="movement ${change > 0 ? 'gain' : 'loss'}" aria-label="${change > 0 ? 'Sube' : 'Baja'} ${Math.abs(change)} puestos">${icon(change > 0 ? 'up' : 'down')}${Math.abs(change)}</span>` :
         '<span class="muted" aria-label="' + (comparable ? 'Sin cambios' : 'Sin comparación de puestos') + '">–</span>';
-      specificCells = '<td>' + resultText + '</td><td class="points">' + averageLabel(row.average) + '</td><td>' + changeText + '</td>';
+      specificCells = '<td>' + resultText + '</td><td class="points">' + average + '</td><td>' + changeText + '</td>';
     } else {
-      specificCells = '<td>' + (row.played ?? '—') + '</td><td>' + (row.absences ?? '—') + '</td><td class="points">' + averageLabel(row.average) + '</td>' +
+      const played = visible ? row.played ?? '—' : lockedScore('Jugadas ocultas');
+      const absences = visible ? row.absences ?? '—' : lockedScore('Faltas ocultas');
+      specificCells = '<td>' + played + '</td><td>' + absences + '</td><td class="points">' + average + '</td>' +
         '<td>' + zoneBadge(marker?.zone, marker?.medal) + '</td>';
     }
     const zone = marker?.zone ? ' data-month-zone="' + marker.zone + '"' : '';
@@ -297,14 +302,15 @@ function tableRows(rows, group, day, previous, zones) {
   }).join('');
 }
 
-function groupTable(rows, group, day, previous, zones, title) {
+function groupTable(rows, group, title, options) {
+  const { day } = options;
   const fields = day ? '<th scope="col">Partida</th><th scope="col" aria-label="Media del mes">Media</th><th scope="col" aria-label="Variación frente a ayer">Var.</th>' :
     '<th scope="col">Jugadas</th><th scope="col">Faltas</th><th scope="col">Media</th><th scope="col">Zona</th>';
   const counts = day ? '<col class="col-count">' : '<col class="col-games"><col class="col-misses">';
   return `<table class="compact-table standings-table ${day ? 'daily-table' : 'monthly-table'}" aria-label="${title}">
     <colgroup><col class="col-place"><col>${counts}<col class="col-avg"><col class="col-zone"></colgroup>
     <thead><tr><th scope="col" aria-label="Posición">#</th><th scope="col">Jugador</th>${fields}</tr></thead>
-    <tbody>${tableRows(rows, group, day, previous, zones)}</tbody>
+    <tbody>${tableRows(rows, group, options)}</tbody>
   </table>`;
 }
 
@@ -331,15 +337,15 @@ function historicalGroups(month, rows, medals) {
   return { ranked, zones };
 }
 
-function standings(data, day = null, previous = null, zones = null) {
-  const scope = day ? 'hoy' : 'mes';
+function standings(data, options) {
+  const scope = options.day ? 'hoy' : 'mes';
   const expanded = accordions.get(scope) ?? new Set([1, 2, 3, 4]);
   accordions.set(scope, expanded);
   return `<div class="group-stack">${data.ranked.map((rows, index) => {
     const group = index + 1;
     const title = 'Clasificación del grupo ' + group;
     const content = rows.length
-      ? '<div class="table-scroll">' + groupTable(rows, group, day, previous, zones, title) + '</div>'
+      ? '<div class="table-scroll">' + groupTable(rows, group, title, options) + '</div>'
       : '<p class="empty">Sin jugadores en este grupo.</p>';
     return `<details class="panel group-card" data-group-details="${group}" ${expanded.has(group) ? 'open' : ''}>
       <summary class="standings-group-heading" data-group="${group}"><span class="group-name">Grupo ${group}</span>${icon('down')}</summary>
@@ -396,7 +402,7 @@ function todayView() {
       </header>
       ${hasSummary ? '<p class="daily-summary-note muted">Resumen · Incluido en el resumen mensual.</p>' : ''}
       ${partialRanking ? '<p class="daily-summary-note muted">Los grupos sin desglose diario muestran el puesto a partir del cierre del resumen.</p>' : ''}
-      ${hasStandings ? standings(data, day, previous, zones) : '<p class="panel empty">No hay clasificación diaria para esta fecha.</p>'}
+      ${hasStandings ? standings(data, { day, previous, zones, showScores: see }) : '<p class="panel empty">No hay clasificación diaria para esta fecha.</p>'}
     </section>`;
 }
 
@@ -436,9 +442,10 @@ function tableGroupHeading(label, dataColumns) {
   return `<tr class="table-group-heading"><th scope="rowgroup" class="category-player category-name-cell">${label}</th><td colspan="${dataColumns}"></td></tr>`;
 }
 
-function categoryTable(data, end, previousDisabled, nextDisabled) {
+function categoryTable(data, end, { previousDisabled, nextDisabled, showScores }) {
   const totals = new Map();
-  for (let month = firstMonthlyRecord(state); month <= end; month = monthShift(month, 1)) {
+  const historicalEnd = showScores ? end : monthShift(end, -1);
+  for (let month = firstMonthlyRecord(state); month <= historicalEnd; month = monthShift(month, 1)) {
     for (const row of monthlyRecord(state, month).ranked.flat()) {
       const values = categoryValues(row);
       if (!values) continue;
@@ -449,7 +456,7 @@ function categoryTable(data, end, previousDisabled, nextDisabled) {
   const rows = data.ranked.flat();
   const maximums = (values) => [0, 1, 2].map((index) => Math.max(0, ...values.filter(Boolean).map((counts) => counts[index])));
   const historicalBest = maximums(rows.map((row) => totals.get(row.id)));
-  const monthlyBest = maximums(rows.map(categoryValues));
+  const monthlyBest = showScores ? maximums(rows.map(categoryValues)) : [];
   const headings = [...resultColumns, 'Jug.', 'Faltas'];
   const monthName = capitalize(monthLabel(end));
   const heads = (periodStart = false) => headings.map((label, index) =>
@@ -465,7 +472,7 @@ function categoryTable(data, end, previousDisabled, nextDisabled) {
   return `<details class="section panel group-card" id="categories" ${accordions.get('categories') ? 'open' : ''}>
     <summary><h3>Resultados por categoría</h3>${icon('down')}</summary>
     <div class="category-period">${calendarControls('month', previousDisabled, nextDisabled, 'categories')}</div>
-    <p class="table-hint">El histórico acumula hasta el mes seleccionado.</p>
+    <p class="table-hint">El histórico acumula hasta ${showScores ? 'el mes seleccionado' : 'el último mes cerrado'}.</p>
     <div class="category-scroll table-scroll" tabindex="0" role="region" aria-label="Desplazar resultados por categoría">
       <table class="category-table" aria-label="Resultados por categoría: mes e histórico">
         <colgroup><col class="category-name"></colgroup><colgroup>${monthlyCols}</colgroup><colgroup>${historicalCols}</colgroup>
@@ -475,8 +482,10 @@ function categoryTable(data, end, previousDisabled, nextDisabled) {
           ${tableGroupHeading('Grupo ' + (group + 1), 18)}
           ${players.map((row, index) => {
             const divider = index === 3 || (index > 3 && index === players.length - 3);
+            const currentCells = showScores || row.id === state.player ? cells(categoryValues(row), monthlyBest) :
+              `<td colspan="9">${lockedScore('Categorías del mes ocultas')}</td>`;
             return `<tr class="${row.id === state.player ? 'is-self' : ''}${divider ? ' category-divider' : ''}"><th class="category-player category-name-cell" scope="row">${playerLink(row.id)}</th>
-              ${cells(categoryValues(row), monthlyBest)}${cells(totals.get(row.id), historicalBest, true)}</tr>`;
+              ${currentCells}${cells(totals.get(row.id), historicalBest, true)}</tr>`;
           }).join('')}
         </tbody>`).join('')}
       </table>
@@ -489,6 +498,7 @@ function monthView() {
   const currentMonth = state.clock.day.slice(0, 7);
   const closed = month < currentMonth;
   const first = month === firstMonthlyRecord(state);
+  const showScores = closed || canSeeRound(state, state.clock.day);
   const data = monthlyRecord(state, month);
   const groups = data.archived ? historicalGroups(month, data.ranked.flat(), data.medals) : liveMonthlyGroups(data, month);
   const groupIndex = groups.ranked.findIndex((rows) => rows.some(({ id }) => id === state.player));
@@ -497,15 +507,15 @@ function monthView() {
   const placement = own ? `<span class="month-placement">${personalPlacement(own.overallPosition, groupIndex + 1)}
     ${marker?.zone ? zoneBadge(marker.zone, marker.medal) : ''}</span>` : '';
   return `${periodHeader(capitalize(monthLabel(month)), 'month', first, !closed, placement)}
-    ${standings(groups, null, null, groups.zones)}
-    ${categoryTable(groups, month, first, !closed)}
+    ${standings(groups, { zones: groups.zones, showScores })}
+    ${categoryTable(groups, month, { previousDisabled: first, nextDisabled: !closed, showScores })}
     ${closed && !data.archived ? movementList(data) : ''}`;
 }
 
 function helpView() {
   return `<header class="page-head"><h1>Ayuda</h1></header>
     <section class="panel card help-section" aria-labelledby="help-daily"><h2 id="help-daily">Jornada diaria</h2>
-      <p>La clasificación de Hoy se actualiza con las partidas registradas. Guarda tu resultado para ver los intentos de los demás. La jornada empieza a las 06:00 y termina a las 05:59 del día siguiente, hora de Galicia. La palabra se muestra cuando comienza la jornada siguiente.</p>
+      <p>La clasificación de Hoy se actualiza con las partidas registradas. Guarda tu resultado de hoy para ver el resultado del día y las estadísticas del mes en curso de los demás jugadores. La jornada empieza a las 06:00 y termina a las 05:59 del día siguiente, hora de Galicia. La palabra se muestra cuando comienza la jornada siguiente.</p>
     </section>
     <section class="section panel card help-section" aria-labelledby="help-scoring"><h2 id="help-scoring">Cómo se calcula la clasificación</h2>
       <p>La media es la suma de los intentos dividida entre las partidas jugadas más las faltas. Cada acierto cuenta por sus intentos, de 1 a 6. Un X/6 y una falta valen 7. El X/6 cuenta como partida jugada y la falta se cuenta al cerrar el día, desde el día 1 del mes.</p>
@@ -1147,6 +1157,7 @@ function showPastedResult(form, text) {
   if (!draft) return;
   const summary = form.querySelector('output');
   const accept = form.querySelector('button[type="submit"]');
+  const manual = form.querySelector('[data-paste-fallback]');
   draft.raw = null;
   accept.disabled = true;
   summary.textContent = '';
@@ -1158,13 +1169,14 @@ function showPastedResult(form, text) {
       <strong class="paste-score">${attempt}/6</strong>
       <span class="paste-date">${icon('calendar')}<time datetime="${day}">${dateDisplay(day)}</time></span>`;
     form.querySelector('.form-error').hidden = true;
-    form.querySelector('[data-paste-fallback]').hidden = true;
+    manual.hidden = true;
     form.elements.result.value = '';
     accept.disabled = false;
     accept.focus({ preventScroll: true });
   } catch (error) {
     issue(form, error);
-    form.querySelector('[data-close-paste]').focus({ preventScroll: true });
+    const retry = manual.hidden ? form.querySelector('[data-close-paste]') : form.elements.result;
+    retry.focus({ preventScroll: true });
   }
 }
 
@@ -1183,10 +1195,20 @@ async function openPasteForm(trigger) {
   const draft = { raw: null };
   pastedResults.set(form, draft);
   const summary = form.querySelector('output');
-  summary.textContent = 'Leyendo el portapapeles…';
+  const manual = form.querySelector('[data-paste-fallback]');
+  const input = form.elements.result;
+  summary.textContent = '';
+  input.value = '';
   form.querySelector('.form-error').hidden = true;
-  form.querySelector('[data-paste-fallback]').hidden = true;
   form.querySelector('button[type="submit"]').disabled = true;
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  manual.hidden = !ios;
+  if (ios) {
+    input.focus();
+    return;
+  }
+  summary.textContent = 'Leyendo el portapapeles…';
   const current = () => form.isConnected && !form.hidden && pastedResults.get(form) === draft;
   try {
     const text = await navigator.clipboard.readText();
@@ -1195,7 +1217,7 @@ async function openPasteForm(trigger) {
     if (!current()) return;
     summary.textContent = '';
     issue(form, new Error('El navegador no permitió leer el portapapeles. Pulsa Pegar resultado para volver a intentar o pégalo aquí.'));
-    form.querySelector('[data-paste-fallback]').hidden = false;
+    manual.hidden = false;
   }
 }
 
