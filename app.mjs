@@ -422,11 +422,15 @@ function todayView() {
     : null;
   const personal = personalResult(attempt, ownPosition, group, today ? null : readWord(state, day), isSummarizedDay(state, state.player, day));
   const rows = data?.ranked.flat() ?? [];
-  const playedToday = today ? rows.filter(({ id }) => {
+  const played = rows.filter(({ id }) => {
     const summary = state.monthlySummaries?.[month]?.[id];
-    return readResult(state, id, day) || state.dailyPreview?.[id]?.hasPlayed ||
+    return readResult(state, id, day) || (today && state.dailyPreview?.[id]?.hasPlayed) ||
       (summary?.absences === 0 && summary.through >= day);
-  }).length : null;
+  }).length;
+  const participation = rows.length ? `${played}/${rows.length}` : '—/—';
+  const participationLabel = rows.length
+    ? `${played} de ${rows.length} inscritos con partida confirmada el ${dateDisplay(day)}`
+    : 'Sin datos diarios de participación para esta jornada';
   const hasSummary = rows.some(({ id }) => isSummarizedDay(state, id, day));
   const partialRanking = rows.some(({ incompleteSummary }) => incompleteSummary);
   const canEnterWord = today && attempt && state.admin && !state.words[day];
@@ -444,8 +448,8 @@ function todayView() {
       </header>
       ${hasSummary ? '<p class="daily-summary-note muted">Resumen · Incluido en el resumen mensual.</p>' : ''}
       ${partialRanking ? '<p class="daily-summary-note muted">Los grupos sin desglose diario muestran el puesto a partir del cierre del resumen.</p>' : ''}
-      ${today && hasStandings ? `<p class="today-participation"><span role="img" aria-label="${playedToday} de ${rows.length} jugadores inscritos han jugado hoy"
-        title="Jugadores que han jugado hoy de los inscritos"><span aria-hidden="true">👥</span> ${playedToday}/${rows.length}</span></p>` : ''}
+      <p class="today-participation"><span role="img" aria-label="${participationLabel}" title="${participationLabel}">
+        <span aria-hidden="true">👥</span> ${participation}</span></p>
       ${hasStandings ? standings(data, { day, previous, zones, showScores: see }) : '<p class="panel empty">No hay clasificación diaria para esta fecha.</p>'}
     </section>`;
 }
