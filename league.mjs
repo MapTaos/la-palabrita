@@ -94,6 +94,34 @@ export function readWord(state, day, today = galiciaDay()) {
   return state.words[day] ?? null;
 }
 
+export function publishedWords(state, today = galiciaDay()) {
+  return Object.keys(state.words).flatMap((day) => {
+    const word = readWord(state, day, today);
+    return word && /^[A-ZÑ]{5}$/u.test(word) ? [{ day, word }] : [];
+  });
+}
+
+export function wordStatistics(entries) {
+  const vowels = 'AEIOU';
+  const alphabet = 'ABCDEFGHIJKLMNÑOPQRSTUVWXYZ';
+  const counts = new Map(Array.from(alphabet, (letter) => [letter, [0, 0, 0, 0, 0]]));
+  for (const { word } of entries) {
+    Array.from(word).forEach((letter, position) => { counts.get(letter)[position]++; });
+  }
+  return [vowels, Array.from(alphabet).filter((letter) => !vowels.includes(letter))].map((letters) => {
+    const rows = Array.from(letters, (letter) => {
+      const positions = counts.get(letter);
+      const total = positions.reduce((sum, count) => sum + count, 0);
+      return { letter, positions, total, bestPosition: Math.max(...positions) };
+    }).sort((a, b) => b.total - a.total || collator.compare(a.letter, b.letter));
+    return {
+      rows,
+      total: rows.reduce((sum, row) => sum + row.total, 0),
+      bestLetters: [0, 1, 2, 3, 4].map((position) => Math.max(...rows.map((row) => row.positions[position])))
+    };
+  });
+}
+
 export function isSummarizedDay(state, id, day) {
   const summary = state.monthlySummaries?.[day.slice(0, 7)]?.[id];
   return Boolean(summary && day <= summary.through);

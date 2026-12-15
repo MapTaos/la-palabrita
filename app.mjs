@@ -1,9 +1,11 @@
 import {
   GROUP_SIZES, MEDALS, archivePlayer, canSeeRound, closeMonth, dateShift, dayLabel, departingPlayers,
   firstMonth, firstMonthlyRecord, galiciaDay, gameNumber, isSummarizedDay, leagueMonth, monthEnd, monthLabel,
-  monthShift, monthlyRecord, openRound, parseResult, playerById, readResult, readWord, rosterPlayers, validDay
-} from './league.mjs?v=20261212-1';
+  monthShift, monthlyRecord, openRound, parseResult, playerById, publishedWords, readResult, readWord, rosterPlayers,
+  validDay, wordStatistics
+} from './league.mjs?v=20261215-1';
 import { connectSupabase, inviteLeaguePlayer, queryHistory, queryLeague } from './supabase.mjs?v=20261211-4';
+import { createCommunity } from './community.mjs?v=20261215-1';
 
 const icons = {
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
@@ -19,6 +21,7 @@ const icons = {
   check: '<path d="m5 12 4 4L19 6"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',
   user: '<circle cx="12" cy="8" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/>',
+  megaphone: '<path d="M3 11v4l4 1 12 4V6L7 10l-4 1Zm4 5 2 5h3l-2-4M7 10v6m15-5v4"/>',
   warning: '<path d="M10.3 4.1a2 2 0 0 1 3.4 0l8 13.7a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3z"/><path d="M12 9v4.5m0 3.1v.2"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="m9 3-.5 3-2.5 1.5L3 6.8l-1 2 2 2.2v2l-2 2.2 1 2 3-.7L8.5 18l.5 3h6l.5-3 2.5-1.5 3 .7 1-2-2-2.2v-2l2-2.2-1-2-3 .7L15.5 6 15 3z"/>'
 };
@@ -70,10 +73,20 @@ let working = false;
 let pastWordDay = null;
 let playerAccess = null;
 let playerAccessError = '';
+let wordTab = 'list';
+let wordOrder = 'date';
+const community = createCommunity({
+  request: (operation, args) => queryLeague(supabase, operation, args),
+  onStatus: updateCommunityBadges,
+  canOpenNotice: () => !working && !document.hidden && !document.querySelector(
+    'dialog[open], #result-form:not([hidden]), #main :is(input, textarea):focus'),
+  notify: message,
+  escape
+});
 
 function route() {
   const value = location.hash.slice(1);
-  return value === 'ayuda' || value === 'admin' || navItems.some(([id]) => id === value) ? value : 'hoy';
+  return ['ayuda', 'admin', 'palabras'].includes(value) || navItems.some(([id]) => id === value) ? value : 'hoy';
 }
 
 function readAuthLink() {
@@ -119,6 +132,22 @@ function playerName(id, name = nameOf(id)) {
   return `<span${id === state.player ? ' class="session-highlight"' : ''}>${escape(name)}</span>`;
 }
 
+function communityBadge(kind) {
+  return `<span class="admin-word-alert" data-community-badge="${kind}" aria-hidden="true" hidden>${icon('warning')}</span>`;
+}
+
+function updateCommunityBadges(overview) {
+  for (const badge of document.querySelectorAll('[data-community-badge]')) {
+    const notice = badge.dataset.communityBadge === 'notice';
+    const unread = notice ? Boolean(overview?.notice && !overview.notice.seen) : Boolean(overview?.unreadReports);
+    const control = badge.parentElement;
+    badge.hidden = !unread;
+    const suffix = notice ? 'aviso nuevo' : state?.admin ? 'mensajes nuevos' : 'respuestas nuevas';
+    const base = control.dataset.communityLabel;
+    if (base) control.setAttribute('aria-label', base + (unread ? ' · ' + suffix : ''));
+  }
+}
+
 function renderAccount() {
   const admin = state.admin;
   const previous = dateShift(state.clock.day, -1);
@@ -130,17 +159,22 @@ function renderAccount() {
   account.innerHTML = `${admin ? `<a class="button button-icon admin-link" href="#admin" aria-label="Admin${alertLabel}" title="Administración${alertLabel}"
       ${current === 'admin' ? 'aria-current="page"' : ''}>${icon('settings')}
       ${alertLabel ? '<span class="admin-word-alert" aria-hidden="true">' + icon('warning') + '</span>' : ''}</a>` : ''}
-    <button class="button button-icon theme-button" type="button" id="theme-button" data-theme-toggle></button>`;
+    <button class="button button-icon theme-button" type="button" id="theme-button" data-theme-toggle></button>
+    <button class="button button-icon community-control" type="button" data-open-community="notice"
+      data-community-label="Avisos" aria-label="Avisos" title="Avisos">${icon('megaphone')}${communityBadge('notice')}</button>`;
   updateThemeButton();
+  updateCommunityBadges(community.overview);
 }
 
 function accountMenu() {
   const name = escape(nameOf(state.player));
   return `<details class="dock-account" id="account-menu">
-    <summary aria-label="Cuenta de ${name}">
-      ${icon('user')}
+    <summary class="community-control" aria-label="Cuenta de ${name}" data-community-label="Cuenta de ${name}">
+      ${icon('user')}${state.admin ? '' : communityBadge('reports')}
     </summary>
     <div class="account-menu">
+      <a class="account-item words-link" href="#palabras"${current === 'palabras' ? ' aria-current="page"' : ''}>Palabras</a>
+      ${state.admin ? '' : '<button class="account-item" type="button" data-open-community="reports">Reportar un problema o sugerencia</button>'}
       <button class="account-item" type="button" data-request-recovery>Restablecer contraseña</button>
       <button class="account-item" type="button" data-sign-out>Cerrar sesión</button>
     </div>
@@ -162,6 +196,7 @@ function renderNav() {
   navigation.hidden = false;
   navigation.innerHTML = navItems.map(([id, label, symbol]) =>
     `<a href="#${id}"${current === id ? ' aria-current="page"' : ''}>${icon(symbol)}<span>${label}</span></a>`).join('') + accountMenu();
+  updateCommunityBadges(community.overview);
 }
 
 function playerLink(id, name = nameOf(id)) {
@@ -529,6 +564,59 @@ function helpView() {
     </section>`;
 }
 
+const letterCount = new Intl.NumberFormat('es-ES');
+const percentFormat = new Intl.NumberFormat('es-ES', { style: 'percent', maximumFractionDigits: 0 });
+const percentage = (part, total) => percentFormat.format(total ? part / total : 0);
+
+function letterTable(title, statistics, count) {
+  const { rows, total, bestLetters } = statistics;
+  return `<section class="panel word-panel" aria-label="${title}">
+    <h2>${title}</h2>
+    <table class="letter-table" aria-label="Frecuencia de ${title.toLowerCase()} por posición">
+      <colgroup><col class="letter-column"><col class="letter-count"><col class="letter-share"><col span="5"></colgroup>
+      <thead><tr><th scope="col">Letra</th><th scope="col">Veces</th><th scope="col">%</th>
+        ${bestLetters.map((_, index) => `<th scope="col" aria-label="Posición ${index + 1}">${index + 1}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map((row) => `<tr><th scope="row">${row.letter}</th><td>${letterCount.format(row.total)}</td><td>${percentage(row.total, total)}</td>
+        ${row.positions.map((value, index) => {
+          const positionBest = value > 0 && value === row.bestPosition;
+          const letterBest = value > 0 && value === bestLetters[index];
+          const marks = [positionBest ? 'Posición más repetida de esta letra' : '', letterBest ? 'Letra más repetida en esta posición' : ''].filter(Boolean).join(' · ');
+          return `<td class="${positionBest ? 'word-position-best' : ''}${letterBest ? ' word-letter-best' : ''}"${marks ? ` title="${marks}" aria-label="${value} · ${marks}"` : ''}>${value ? letterCount.format(value) : '—'}</td>`;
+        }).join('')}</tr>`).join('')}</tbody>
+      <tfoot><tr><th scope="row">Total</th><td>${letterCount.format(total)}</td><td title="Porcentaje sobre todas las letras">${percentage(total, count)}</td><td colspan="5"></td></tr></tfoot>
+    </table>
+  </section>`;
+}
+
+function wordsView() {
+  const entries = publishedWords(state);
+  const wordControls = `<div class="actions word-options" role="group" aria-label="Vista de palabras">
+    <button class="button" type="button" data-word-tab="list" aria-pressed="${wordTab === 'list'}">Listado</button>
+    <button class="button" type="button" data-word-tab="stats" aria-pressed="${wordTab === 'stats'}">Estadísticas</button>
+    ${wordTab === 'list' ? `<div class="word-order"><label class="field-label" for="word-order">Orden</label>
+      <select id="word-order" class="field-input" data-word-order><option value="date" ${wordOrder === 'date' ? 'selected' : ''}>Más recientes primero</option>
+        <option value="alpha" ${wordOrder === 'alpha' ? 'selected' : ''}>Alfabético</option></select></div>` : ''}</div>`;
+  let content = '<p class="panel empty">Todavía no hay palabras publicadas.</p>';
+  if (entries.length && wordTab === 'stats') {
+    const [vowels, consonants] = wordStatistics(entries);
+    const count = vowels.total + consonants.total;
+    content = `<div class="word-statistics">
+      <p class="word-totals"><strong>${letterCount.format(entries.length)}</strong> palabras <span aria-hidden="true">·</span> <strong>${letterCount.format(count)}</strong> letras</p>
+      <div class="word-legend"><span class="word-position-best">Posición más repetida de esa letra</span>
+        <span class="word-letter-best">Letra más repetida en esa posición</span></div>
+      <p class="muted word-percent-hint">El porcentaje de cada letra se calcula dentro de su tabla. El total se calcula sobre todas las letras.</p>
+      ${letterTable('Vocales', vowels, count)}${letterTable('Consonantes', consonants, count)}</div>`;
+  } else if (entries.length) {
+    const chronological = (a, b) => b.day.localeCompare(a.day);
+    entries.sort(wordOrder === 'alpha' ? (a, b) => a.word.localeCompare(b.word, 'es') || chronological(a, b) : chronological);
+    content = `<div class="panel word-panel"><table class="word-list" aria-label="Palabras publicadas">
+      <thead><tr><th scope="col"${wordOrder === 'alpha' ? ' aria-sort="ascending"' : ''}>Palabra</th>
+        <th scope="col"${wordOrder === 'date' ? ' aria-sort="descending"' : ''}>Fecha</th></tr></thead>
+      <tbody>${entries.map(({ word, day }) => `<tr><th scope="row">${word}</th><td><time datetime="${day}">${dateDisplay(day)}</time></td></tr>`).join('')}</tbody></table></div>`;
+  }
+  return `<header class="words-header"><h1>Palabras</h1>${wordControls}</header>${content}`;
+}
+
 
 function medalPodium(medals) {
   const byPlace = new Map(medals.map((row, index) => [row.medalIndex ?? index, row]));
@@ -861,7 +949,9 @@ function adminView() {
   const oldDay = pastWordDay && pastWordDay <= previous ? pastWordDay : previous;
   return `<header class="page-head">
     <div class="context-line">${icon('settings')} Acceso del propietario</div>
-    <h1>Administración</h1></header>
+    <h1>Administración</h1>
+    <div class="actions"><button class="button community-control" type="button" data-open-community="reports"
+      data-community-label="Problemas y sugerencias">Problemas y sugerencias${communityBadge('reports')}</button></div></header>
     <div class="admin-grid">
       <section class="panel card" aria-labelledby="word-form-title">
         <div class="card-top"><div class="card-title">${icon('grid')}<h2 id="word-form-title" tabindex="-1">Palabra del día</h2></div><span class="pill">#${gameNumber(day)}</span></div>
@@ -876,7 +966,7 @@ function adminView() {
     ${adminRoster()}`;
 }
 
-const views = { hoy: todayView, mes: monthView, evolucion: evolutionView, medallas: medalView, admin: adminView, ayuda: helpView };
+const views = { hoy: todayView, mes: monthView, evolucion: evolutionView, medallas: medalView, admin: adminView, ayuda: helpView, palabras: wordsView };
 
 function navigationSnapshot() {
   return { view: current, selectedDay, selectedMonth, medalMonth, evolutionEnd,
@@ -928,6 +1018,7 @@ function render({ top = false, focus } = {}) {
   document.querySelector('.help-link')?.setAttribute('aria-current', current === 'ayuda' ? 'page' : 'false');
   renderNav();
   main.innerHTML = views[current]();
+  if (current === 'admin') updateCommunityBadges(community.overview);
   if (top) {
     window.scrollTo({ top: 0, behavior: 'instant' });
     main.focus({ preventScroll: true });
@@ -970,13 +1061,19 @@ document.addEventListener('click', async (event) => {
   const target = event.target.closest('button');
   const menu = document.getElementById('account-menu');
   if (menu?.open && !menu.contains(event.target)) menu.open = false;
-  const link = event.target.closest('.brand, .help-link, .admin-link, #navigation a');
+  const link = event.target.closest('.brand, .help-link, .admin-link, .words-link, #navigation a');
   if (link && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
     event.preventDefault();
     if (state) jump(link.hash.slice(1));
     return;
   }
   if (!target) return;
+  if (target.dataset.openCommunity && state && session) {
+    const trigger = menu?.contains(target) ? menu.querySelector('summary') : target;
+    if (menu) menu.open = false;
+    void community.open(target.dataset.openCommunity, { trigger });
+    return;
+  }
   if (target.hasAttribute('data-sign-out')) {
     if (working) return;
     working = true;
@@ -1024,6 +1121,9 @@ document.addEventListener('click', async (event) => {
     if (!working) closePastePanel(target.closest('#result-form, #paste-notice'));
   } else if (target.hasAttribute('data-save-word')) {
     await saveEnteredWord(target);
+  } else if (target.dataset.wordTab && current === 'palabras') {
+    wordTab = target.dataset.wordTab;
+    render({ focus: '[data-word-tab="' + wordTab + '"]' });
   } else if (evolve) {
     const previous = navigationSnapshot();
     selectedPlayers = new Set([evolve]);
@@ -1092,7 +1192,10 @@ document.addEventListener('click', async (event) => {
 });
 
 main.addEventListener('change', (event) => {
-  if (event.target.name === 'historyPlayer' && playerAccess) {
+  if (event.target.hasAttribute('data-word-order')) {
+    wordOrder = event.target.value;
+    render({ focus: '[data-word-order]' });
+  } else if (event.target.name === 'historyPlayer' && playerAccess) {
     const player = playerAccess.history.find(({ id }) => id === Number(event.target.value));
     event.target.form.elements.email.value = playerAccess.players[player?.playerId]?.email ?? '';
   } else if (event.target.name === 'wordDay' && validDay(event.target.value) && event.target.value < state.clock.day) {
@@ -1386,6 +1489,7 @@ function openRecoveryDialog(menu) {
 }
 
 function renderAccess(error = '', loading = false, { recover = false, email = '' } = {}) {
+  community.resetViewer();
   navigation.hidden = true;
   navigation.innerHTML = '';
   account.innerHTML = `<button class="button button-icon theme-button" type="button" id="theme-button" data-theme-toggle></button>`;
@@ -1514,11 +1618,15 @@ async function startConnection() {
       const [snapshot, archive] = await Promise.all([queryLeague(supabase), queryHistory(supabase)]);
       if (session?.user.id !== accountId) return;
       replaceSnapshot(snapshot, archive);
+      community.resetViewer(accountId, state.admin);
       restoreNavigation(history.state, false);
     }
   } catch (error) {
     renderAccess(error.message);
-  } finally { working = false; }
+  } finally {
+    working = false;
+    refreshCommunity();
+  }
 }
 
 async function requestPasswordRecovery(form) {
@@ -1637,6 +1745,12 @@ async function refreshSnapshot() {
 
 void startConnection();
 document.addEventListener('visibilitychange', refreshSnapshot);
+document.addEventListener('visibilitychange', refreshCommunity);
 setInterval(() => {
   if (state && galiciaDay() !== state.clock.day) void refreshSnapshot();
+  refreshCommunity();
 }, 30_000);
+
+function refreshCommunity() {
+  if (state && session && !document.hidden) void community.refresh({ auto: true });
+}

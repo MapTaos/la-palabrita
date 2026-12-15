@@ -26,6 +26,9 @@
   --inactive-fill: #432b2b;
   --promotion-fill: #293632; --promotion-ink: #c1d5b3; --promotion-line: #5e7d61;
   --relegation-fill: #3b3028; --relegation-ink: #ebc49c; --relegation-line: #957455;
+  --stay-fill: #272b32; --stay-ink: #c6ccd4; --stay-line: #505969;
+  --word-position-fill: #284934; --word-position-ink: #c4ecc9;
+  --word-letter-fill: #5d303b; --word-letter-ink: #ffcedb;
   --g1-ink: #d0f4ad; --g1-fill: #294b29; --g1-line: #6f9e52;
   --g2-ink: #c5e8ff; --g2-fill: #244b75; --g2-line: #649cce;
   --g3-ink: #ffe196; --g3-fill: #604419; --g3-line: #b38740;
@@ -425,7 +428,9 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
   --best-fill: #d4edf8; --best-text: #134d6d; --inactive-fill: #fbe8e8;
   --promotion-fill: #d4e2d0; --promotion-ink: #35572f; --promotion-line: #829b75;
   --relegation-fill: var(--inactive-fill); --relegation-ink: var(--g4-ink); --relegation-line: var(--danger);
-  --stay-fill: #dfe3e6; --stay-ink: #42505a; --stay-line: #9aa5ae;
+  --stay-fill: #edf0f2; --stay-ink: #44505d; --stay-line: #a4afb8;
+  --word-position-fill: #d3ebd7; --word-position-ink: #22532d;
+  --word-letter-fill: #f2d1da; --word-letter-ink: #721f3b;
   --g1-ink: #2b4d21; --g1-fill: #c2dcb2; --g1-line: #769964;
   --g2-ink: #1d4168; --g2-fill: #b7d4ee; --g2-line: #658db5;
   --g3-ink: #584000; --g3-fill: #edd083; --g3-line: #ac8540;
@@ -531,8 +536,8 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .standings-table tr[data-month-zone="up"] { --zone-fill: var(--promotion-fill); --zone-line: var(--promotion-line); }
 .standings-table tr[data-month-zone="down"] { --zone-fill: var(--relegation-fill); --zone-line: var(--relegation-line); }
 .standings-table tr[data-month-zone="medal"] { --zone-fill: var(--g3-fill); --zone-line: var(--g3-line); }
-:root[data-theme="light"] .standings-table tr[data-month-zone="stay"] { --zone-fill: var(--stay-fill); --zone-line: var(--stay-line); }
-:root[data-theme="light"] .zone-badge[data-zone="stay"] { background: var(--stay-fill); color: var(--stay-ink); }
+.standings-table tr[data-month-zone="stay"] { --zone-fill: var(--stay-fill); --zone-line: var(--stay-line); }
+.zone-badge[data-zone="stay"] { background: var(--stay-fill); color: var(--stay-ink); }
 .standings-table tr[data-month-zone] { background: var(--zone-fill, transparent); }
 .standings-table tr[data-month-zone]:hover { background: var(--zone-fill, var(--row-hover)); }
 .standings-table tr[data-month-zone] td:first-child { border-inline-start: 3px solid var(--zone-line, transparent); }
@@ -606,3 +611,52 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 @media (max-width: 510px) and (pointer: coarse) {
   input.field-input, select.field-input, textarea { font-size: 16px; }
 }
+
+.words-header { margin-bottom: 12px; }
+.word-options { margin-top: 12px; }
+.word-options .button[aria-pressed="true"] { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); }
+.word-order { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.word-order .field-label { margin: 0; }
+.word-order select { min-width: 0; padding-block: 7px; }
+.word-panel { overflow: hidden; }
+.word-panel h2 { font-size: 1.15rem; padding: 8px 10px; }
+.word-list :is(th, td) { padding-block: 5px; }
+.word-list th:first-child { width: auto; text-align: left; padding-inline: 12px; }
+.word-list :is(th, td):last-child { text-align: right; }
+.word-statistics { display: grid; gap: 10px; max-width: 640px; }
+.word-totals { color: var(--muted); }
+.word-totals strong { color: var(--text); }
+.word-legend { display: flex; flex-wrap: wrap; gap: 6px; font-size: .79rem; }
+.word-legend span { padding: 2px 6px; border-radius: 4px; }
+.word-percent-hint { font-size: .82rem; }
+.letter-table { table-layout: fixed; font-size: .86rem; }
+.letter-table .letter-column { width: 15%; }
+.letter-table .letter-count { width: 16%; }
+.letter-table .letter-share { width: 14%; }
+.letter-table :is(th, td) { padding: 4px 2px; text-align: center; }
+.letter-table tfoot { background: var(--surface-raised); font-weight: 720; }
+.letter-table :is(th, td):nth-child(4) { border-inline-start: 1px solid var(--line); }
+.word-position-best { background: var(--word-position-fill); color: var(--word-position-ink); }
+.word-letter-best { background: var(--word-letter-fill); color: var(--word-letter-ink); }
+.word-position-best.word-letter-best { background: var(--word-position-fill); color: var(--word-letter-ink); box-shadow: inset 0 0 0 2px var(--word-letter-fill); }
+
+.community-control { position: relative; }
+.community-dialog { width: min(560px, calc(100% - 24px)); max-height: min(84dvh, 760px); margin: auto; overflow: auto; color: var(--text); }
+.community-dialog::backdrop { background: #0b0f18b3; }
+.community-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.community-heading h2 { min-width: 0; font-size: clamp(1.25rem, 5vw, 1.6rem); overflow-wrap: anywhere; }
+.community-heading .button { flex-shrink: 0; }
+.community-notice, .community-messages li { padding: 10px 12px; background: var(--surface-raised); border: 1px solid var(--line); border-radius: 8px; }
+.community-body { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; }
+.community-dialog time { color: var(--muted); font-size: .74rem; }
+.community-manager { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+.community-manager summary { cursor: pointer; font-weight: 670; }
+.community-form { margin-top: 10px; }
+.community-form textarea { font-size: 1rem; }
+.community-list, .community-messages { display: grid; gap: 7px; padding: 0; margin: 12px 0; list-style: none; }
+.community-list .button { width: 100%; justify-content: flex-start; flex-wrap: wrap; text-align: left; }
+.community-summary { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
+.community-summary strong { display: block; }
+.community-unread { color: #da9e23; }
+.community-messages li.mine { background: var(--accent-bg); }
+.community-messages li div { display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
