@@ -551,6 +551,7 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .today-ranking-heading h1 { margin: 0; color: var(--text); font-size: clamp(.98rem, 3.8vw, 1.18rem); letter-spacing: -.025em; }
 .today-ranking-heading > :is(span, time) { color: var(--session-name); font-size: clamp(.95rem, 3.8vw, 1.12rem); font-weight: 750; }
 .today-ranking-heading time { text-align: right; white-space: nowrap; }
+.today-participation { margin-bottom: 6px; color: var(--muted); font-size: .85rem; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
 .play-actions { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 8px; }
 .play-link { min-height: 43px; flex-direction: column; gap: 2px; padding-inline: 5px; text-align: center; }
 .play-link small { max-width: 100%; color: var(--muted); font-size: .73rem; overflow-wrap: anywhere; }
@@ -652,6 +653,7 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .community-manager { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
 .community-manager summary { cursor: pointer; font-weight: 670; }
 .community-form { margin-top: 10px; }
+.message-privacy { margin-bottom: 8px; font-size: .86rem; }
 .community-form textarea { font-size: 1rem; }
 .community-list, .community-messages { display: grid; gap: 7px; padding: 0; margin: 12px 0; list-style: none; }
 .community-list .button { width: 100%; justify-content: flex-start; flex-wrap: wrap; text-align: left; }

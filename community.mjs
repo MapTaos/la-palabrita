@@ -1,4 +1,5 @@
 const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Madrid' });
+const messagePrivacy = 'Tu mensaje lo recibe el administrador de MapTaos. Solo tú y el administrador podéis ver la conversación. Para eliminarla, pulsa «Borrar conversación» y confirma. Se borrarán todos los mensajes para ambos. La acción es definitiva.';
 
 export function createCommunity({ request, onStatus, canOpenNotice, notify, escape }) {
   let viewer;
@@ -16,7 +17,8 @@ export function createCommunity({ request, onStatus, canOpenNotice, notify, esca
 
   const errorLine = '<p class="form-error" role="alert" hidden></p>';
   const date = (value) => escape(dateFormat.format(new Date(value)));
-  const textarea = (label) => `<label class="field-label">${label}<textarea name="body" maxlength="2500" required></textarea></label>`;
+  const textarea = (label, description) => `<label class="field-label">${label}<textarea name="body" maxlength="2500"
+    ${description ? `aria-describedby="${description}"` : ''} required></textarea></label>`;
 
   function display(title, content, closeLabel = 'Cerrar') {
     dialog.innerHTML = `<header class="community-heading"><h2 id="community-title" tabindex="-1">${title}</h2>
@@ -113,8 +115,10 @@ export function createCommunity({ request, onStatus, canOpenNotice, notify, esca
   }
 
   function messageForm(action) {
+    const description = viewer.admin ? null : 'message-privacy';
     return `<form class="community-form" data-community-form="${action}">
-      ${textarea(viewer.admin ? 'Respuesta' : 'Mensaje para el administrador')}
+      ${description ? `<p class="muted message-privacy" id="${description}">${messagePrivacy}</p>` : ''}
+      ${textarea(viewer.admin ? 'Respuesta' : 'Mensaje para el administrador', description)}
       <div class="actions"><button type="submit" class="button button-primary">${viewer.admin ? 'Enviar respuesta' : 'Enviar mensaje'}</button></div>
     </form>`;
   }

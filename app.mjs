@@ -5,7 +5,7 @@ import {
   validDay, wordStatistics
 } from './league.mjs?v=20261215-1';
 import { connectSupabase, inviteLeaguePlayer, queryHistory, queryLeague } from './supabase.mjs?v=20261211-4';
-import { createCommunity } from './community.mjs?v=20261215-3';
+import { createCommunity } from './community.mjs?v=20261215-4';
 
 const icons = {
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
@@ -422,6 +422,11 @@ function todayView() {
     : null;
   const personal = personalResult(attempt, ownPosition, group, today ? null : readWord(state, day), isSummarizedDay(state, state.player, day));
   const rows = data?.ranked.flat() ?? [];
+  const playedToday = today ? rows.filter(({ id }) => {
+    const summary = state.monthlySummaries?.[month]?.[id];
+    return readResult(state, id, day) || state.dailyPreview?.[id]?.hasPlayed ||
+      (summary?.absences === 0 && summary.through >= day);
+  }).length : null;
   const hasSummary = rows.some(({ id }) => isSummarizedDay(state, id, day));
   const partialRanking = rows.some(({ incompleteSummary }) => incompleteSummary);
   const canEnterWord = today && attempt && state.admin && !state.words[day];
@@ -439,6 +444,8 @@ function todayView() {
       </header>
       ${hasSummary ? '<p class="daily-summary-note muted">Resumen · Incluido en el resumen mensual.</p>' : ''}
       ${partialRanking ? '<p class="daily-summary-note muted">Los grupos sin desglose diario muestran el puesto a partir del cierre del resumen.</p>' : ''}
+      ${today && hasStandings ? `<p class="today-participation"><span role="img" aria-label="${playedToday} de ${rows.length} jugadores inscritos han jugado hoy"
+        title="Jugadores que han jugado hoy de los inscritos"><span aria-hidden="true">👥</span> ${playedToday}/${rows.length}</span></p>` : ''}
       ${hasStandings ? standings(data, { day, previous, zones, showScores: see }) : '<p class="panel empty">No hay clasificación diaria para esta fecha.</p>'}
     </section>`;
 }
