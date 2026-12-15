@@ -56,12 +56,22 @@ export function createCommunity({ request, onStatus, canOpenNotice, notify, esca
       if (auto && notice && !notice.seen && openedNotice !== noticeKey(notice) && !dialog.open && canOpenNotice()) {
         void open('notice', { cached: true, trigger: document.activeElement });
       }
+      const context = active;
+      if (auto && context?.report && !busy) {
+        const id = context.report;
+        const report = await request('report', { p_report: id });
+        if (active === context && context.report === id && !busy && latestRefresh === sequence &&
+            lastMessageId(report) !== context.lastMessage) {
+          await showThread(id, context, report);
+        }
+      }
     } catch (error) {
       if (!auto) throw error;
     }
   }
 
   const noticeKey = (notice) => notice.id + ':' + notice.revision;
+  const lastMessageId = (report) => report.latestId ?? report.messages?.at(-1)?.id ?? null;
 
   function showNotice() {
     const notice = overview?.notice;
@@ -81,46 +91,63 @@ export function createCommunity({ request, onStatus, canOpenNotice, notify, esca
   }
 
   async function showReports(context) {
-    const title = viewer.admin ? 'Problemas y sugerencias' : 'Reportar un problema o sugerencia';
+    context.report = null;
+    context.lastMessage = null;
+    const title = viewer.admin ? 'Problemas y sugerencias' : 'Conversación con el administrador';
     display(title, '<p class="muted" role="status">Cargando conversaciones…</p>');
     const reports = await request('reports');
     if (active !== context) return;
-    const newMessage = viewer.admin ? '' : `<details class="community-manager" ${reports.length ? '' : 'open'}>
-      <summary>Nuevo mensaje</summary>
-      <form class="community-form" data-community-form="report_create">
-        ${textarea('Mensaje para el administrador')}
-        <div class="actions"><button type="submit" class="button button-primary">Enviar mensaje</button></div>
-      </form></details>`;
+    if (!viewer.admin) {
+      if (reports.length) await showThread(reports[0].id, context);
+      else display(title, messageForm('report_create'));
+      return;
+    }
     const list = reports.length ? `<ul class="community-list">${reports.map((report) =>
       `<li><button class="button" type="button" data-report="${escape(report.id)}">
         ${report.unread ? '<span class="community-unread" aria-label="Mensaje nuevo">⚠</span>' : ''}
-        <span class="community-summary">${viewer.admin ? `<strong>${escape(report.player)}</strong>` : ''}
+        <span class="community-summary"><strong>${escape(report.player)}</strong>
           <span>${escape(report.subject)}</span></span>
         <time datetime="${escape(report.updatedAt)}">${date(report.updatedAt)}</time>
-      </button></li>`).join('')}</ul>` : viewer.admin ? '<p class="muted">Todavía no hay mensajes de jugadores.</p>' : '';
-    display(title, newMessage + list);
+      </button></li>`).join('')}</ul>` : '<p class="muted">Todavía no hay mensajes de jugadores.</p>';
+    display(title, list);
   }
 
-  async function showThread(id, context) {
-    const report = await request('report', { p_report: id });
+  function messageForm(action) {
+    return `<form class="community-form" data-community-form="${action}">
+      ${textarea(viewer.admin ? 'Respuesta' : 'Mensaje para el administrador')}
+      <div class="actions"><button type="submit" class="button button-primary">${viewer.admin ? 'Enviar respuesta' : 'Enviar mensaje'}</button></div>
+    </form>`;
+  }
+
+  async function showThread(id, context, updated) {
+    const report = updated ?? await request('report', { p_report: id });
     if (active !== context) return;
+    const draft = updated ? dialog.querySelector('textarea[name="body"]') : null;
+    const restoreFocus = draft && document.activeElement === draft;
     context.report = id;
-    const messages = report.messages ?? [];
+    context.lastMessage = lastMessageId(report);
+    const messages = (report.messages ?? []).slice(-5);
     display(viewer.admin ? escape(report.player) : 'Conversación con el administrador', `
-      <button type="button" class="button button-small" data-community="reports">Volver a mensajes</button>
-      <ol class="community-messages">${messages.map((entry) => `<li class="${entry.mine ? 'mine' : ''}">
+      ${viewer.admin ? '<button type="button" class="button button-small" data-community="reports">Volver a mensajes</button>' : ''}
+      ${messages.length === 5 ? '<p class="muted">Últimos 5 mensajes</p>' : ''}
+      ${messages.length ? `<ol class="community-messages">${messages.map((entry) => `<li class="${entry.mine ? 'mine' : ''}">
         <div><strong>${entry.mine ? 'Tú' : viewer.admin ? escape(report.player) : 'Administrador'}</strong>
           <time datetime="${escape(entry.sentAt)}">${date(entry.sentAt)}</time></div>
         <p class="community-body">${escape(entry.body)}</p>
-      </li>`).join('')}</ol>
-      <form class="community-form" data-community-form="report_reply">
-        ${textarea('Respuesta')}
-        <div class="actions"><button type="submit" class="button button-primary">Enviar respuesta</button></div>
-      </form>`);
-    const last = messages.at(-1);
-    if (last) {
+      </li>`).join('')}</ol>` : '<p class="muted">No hay mensajes en esta conversación.</p>'}
+      ${messageForm('report_reply')}
+      ${messages.length ? '<div class="actions"><button type="button" class="button button-small" data-community="clear-report">Borrar conversación</button></div>' : ''}`);
+    if (draft) {
+      const field = dialog.querySelector('textarea[name="body"]');
+      field.value = draft.value;
+      if (restoreFocus) {
+        field.focus({ preventScroll: true });
+        field.setSelectionRange(draft.selectionStart, draft.selectionEnd);
+      }
+    }
+    if (context.lastMessage) {
       try {
-        await request('report_seen', { p_report: id, p_message: last.id });
+        await request('report_seen', { p_report: id, p_message: context.lastMessage });
         if (active === context) await refresh();
       } catch {
         // The pending indicator remains until the read receipt is confirmed.
@@ -212,6 +239,14 @@ export function createCommunity({ request, onStatus, canOpenNotice, notify, esca
       void run(button, (context) => showThread(button.dataset.report, context));
     } else if (action === 'reports') {
       void run(button, (context) => showReports(context));
+    } else if (action === 'clear-report' && window.confirm('¿Borrar todos los mensajes de esta conversación para el jugador y el administrador? Esta acción es permanente.')) {
+      void run(button, async (context) => {
+        await request('report_clear', { p_report: context.report, p_last_message: context.lastMessage });
+        if (active !== context) return;
+        notify('Conversación borrada para ambos.');
+        void refresh({ auto: true });
+        await showReports(context);
+      });
     } else if (action === 'deactivate' && window.confirm('¿Desactivar el aviso actual?')) {
       void run(button, (context) => manageNotice(action, context));
     }
@@ -235,7 +270,7 @@ export function createCommunity({ request, onStatus, canOpenNotice, notify, esca
         if (action === 'report_reply') await request(action, { p_report: id, p_body: body });
         if (active !== context) return;
         form.reset();
-        notify(action === 'report_create' ? 'Mensaje enviado.' : 'Respuesta enviada.');
+        notify(viewer.admin ? 'Respuesta enviada.' : 'Mensaje enviado.');
         await showThread(id, context);
       }
     });

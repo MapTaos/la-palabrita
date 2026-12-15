@@ -5,7 +5,7 @@ import {
   validDay, wordStatistics
 } from './league.mjs?v=20261215-1';
 import { connectSupabase, inviteLeaguePlayer, queryHistory, queryLeague } from './supabase.mjs?v=20261211-4';
-import { createCommunity } from './community.mjs?v=20261215-2';
+import { createCommunity } from './community.mjs?v=20261215-3';
 
 const icons = {
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
