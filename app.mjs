@@ -141,10 +141,13 @@ function updateCommunityBadges(overview) {
     const notice = badge.dataset.communityBadge === 'notice';
     const unread = notice ? Boolean(overview?.notice && !overview.notice.seen) : Boolean(overview?.unreadReports);
     const control = badge.parentElement;
-    badge.hidden = !unread;
+    const wordWarning = control.dataset.wordWarning;
+    badge.hidden = !unread && !wordWarning;
     const suffix = notice ? 'aviso nuevo' : state?.admin ? 'mensajes nuevos' : 'respuestas nuevas';
+    const alerts = (wordWarning ?? '') + (unread ? ' · ' + suffix : '');
     const base = control.dataset.communityLabel;
-    if (base) control.setAttribute('aria-label', base + (unread ? ' · ' + suffix : ''));
+    if (base) control.setAttribute('aria-label', base + alerts);
+    if (wordWarning !== undefined) control.title = 'Administración' + alerts;
   }
 }
 
@@ -156,9 +159,8 @@ function renderAccount() {
   const missingToday = admin && Boolean(readResult(state, state.player, today)) && !state.words[today];
   const alertLabel = missingToday && missingYesterday ? ' · Faltan las palabras de ayer y de hoy'
     : missingToday ? ' · Falta la palabra de hoy' : missingYesterday ? ' · Falta la palabra de ayer' : '';
-  account.innerHTML = `${admin ? `<a class="button button-icon admin-link" href="#admin" aria-label="Admin${alertLabel}" title="Administración${alertLabel}"
-      ${current === 'admin' ? 'aria-current="page"' : ''}>${icon('settings')}
-      ${alertLabel ? '<span class="admin-word-alert" aria-hidden="true">' + icon('warning') + '</span>' : ''}</a>` : ''}
+  account.innerHTML = `${admin ? `<a class="button button-icon admin-link" href="#admin" data-community-label="Admin"
+      data-word-warning="${alertLabel}" ${current === 'admin' ? 'aria-current="page"' : ''}>${icon('settings')}${communityBadge('reports')}</a>` : ''}
     <button class="button button-icon theme-button" type="button" id="theme-button" data-theme-toggle></button>
     <button class="button button-icon community-control" type="button" data-open-community="notice"
       data-community-label="Avisos" aria-label="Avisos" title="Avisos">${icon('megaphone')}${communityBadge('notice')}</button>`;
