@@ -611,11 +611,24 @@ function wordsView() {
   const wordControls = `<div class="actions word-options" role="group" aria-label="Vista de palabras">
     <button class="button" type="button" data-word-tab="list" aria-pressed="${wordTab === 'list'}">Listado</button>
     <button class="button" type="button" data-word-tab="stats" aria-pressed="${wordTab === 'stats'}">Estadísticas</button>
+    <button class="button" type="button" data-word-tab="repeated" aria-pressed="${wordTab === 'repeated'}">Palabras repetidas</button>
     ${wordTab === 'list' ? `<div class="word-order"><label class="field-label" for="word-order">Orden</label>
       <select id="word-order" class="field-input" data-word-order><option value="date" ${wordOrder === 'date' ? 'selected' : ''}>Más recientes primero</option>
         <option value="alpha" ${wordOrder === 'alpha' ? 'selected' : ''}>Alfabético</option></select></div>` : ''}</div>`;
   let content = '<p class="panel empty">Todavía no hay palabras publicadas.</p>';
-  if (entries.length && wordTab === 'stats') {
+  if (wordTab === 'repeated') {
+    const counts = new Map();
+    for (const { word } of entries) {
+      counts.set(word, (counts.get(word) ?? 0) + 1);
+    }
+    const repeated = [...counts].filter(([, count]) => count > 1)
+      .sort(([wordA, countA], [wordB, countB]) => countB - countA || wordA.localeCompare(wordB, 'es'));
+    content = repeated.length
+      ? `<div class="panel word-panel"><table class="word-list" aria-label="Palabras repetidas">
+      <thead><tr><th scope="col">Palabra</th><th scope="col" aria-sort="descending">Veces</th></tr></thead>
+      <tbody>${repeated.map(([word, count]) => `<tr><th scope="row">${word}</th><td>${letterCount.format(count)}</td></tr>`).join('')}</tbody></table></div>`
+      : '<p class="panel empty">Todavía no hay palabras repetidas.</p>';
+  } else if (entries.length && wordTab === 'stats') {
     const [vowels, consonants] = wordStatistics(entries);
     const count = vowels.total + consonants.total;
     content = `<div class="word-statistics">
