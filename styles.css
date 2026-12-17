@@ -69,12 +69,13 @@ small { font-size: .81rem; }
 .skip-link:focus { transform: none; }
 .site-header { border-bottom: 1px solid var(--line-soft); background: #171d2be8; }
 .header-inner, .page { width: min(1080px, calc(100% - 64px)); margin-inline: auto; }
-.header-inner { min-height: 72px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding-block: 8px; }
-.brand { display: inline-flex; align-items: center; gap: 12px; font-weight: 720; font-size: clamp(1.25rem, 5vw, 1.55rem); letter-spacing: -.045em; white-space: nowrap; }
-.brand-mark { display: grid; grid-template-columns: repeat(2, 7px); gap: 3px; padding: 7px; border: 1px solid #3a4e30; border-radius: 8px; background: #222c1d; }
+.header-inner { min-height: 72px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 8px; }
+.brand { display: inline-flex; align-items: center; gap: 12px; min-width: 0; font-weight: 720; font-size: clamp(1.25rem, 5vw, 1.55rem); letter-spacing: -.045em; white-space: nowrap; }
+.brand-name { overflow: hidden; text-overflow: ellipsis; }
+.brand-mark { display: grid; flex: none; grid-template-columns: repeat(2, 7px); gap: 3px; padding: 7px; border: 1px solid #3a4e30; border-radius: 8px; background: #222c1d; }
 .brand-mark i { width: 7px; height: 7px; border-radius: 1.5px; background: #7f9f65; }
 .brand-mark i:first-child, .brand-mark i:last-child { background: var(--accent); }
-.account { position: relative; display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
+.account { position: relative; display: flex; flex: none; align-items: center; gap: 8px; margin-inline-start: auto; }
 .account-menu {
   position: absolute;
   top: calc(100% + 11px);
@@ -476,7 +477,7 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 }
 @media (max-width: 510px) {
   .header-inner, .page { width: calc(100% - 26px); }
-  .header-inner { gap: 5px 8px; }
+  .header-inner { gap: 8px; }
   .brand { gap: 7px; }
   .brand-mark { padding: 5px; }
   h1 { font-size: clamp(2.4rem, 10vw, 3.2rem); }
@@ -582,10 +583,28 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 :is(.personal-result, .past-word-row) .tile { width: clamp(21px, 6vw, 28px); font-size: .87rem; border-radius: 4px; }
 .today-word-entry form { margin-top: 10px; }
 .brand-tools { display: flex; align-items: center; gap: 6px; min-width: 0; }
-:root .brand-tools .button.help-link { gap: 4px; min-height: 36px; padding: 5px 8px; font-size: .82rem; white-space: nowrap; background: var(--info-fill); border-color: var(--info-line); }
+:root .brand-tools .button.help-link { flex: none; gap: 4px; min-height: 36px; padding: 5px 8px; font-size: .82rem; white-space: nowrap; background: var(--info-fill); border-color: var(--info-line); }
 :root .help-link[aria-current="page"] { text-decoration: underline; text-underline-offset: 3px; }
 :root .header-account[open] > summary.button { background: var(--accent-bg); color: var(--accent); }
 .help-section p, .help-section .calculation-example { margin-top: 8px; }
+
+@media (max-width: 400px) {
+  .help-label { display: none; }
+  :root .brand-tools .button.help-link { width: 34px; min-height: 34px; padding-inline: 0; }
+}
+
+@media (max-width: 360px) {
+  .header-inner { width: calc(100% - 16px); gap: 5px; }
+  .brand-tools, .brand { gap: 4px; }
+  .brand { font-size: clamp(1rem, 5.3vw, 1.125rem); }
+  .brand-mark { padding: 3px; }
+  .account { gap: 3px; }
+  .account .button-icon, :root .brand-tools .button.help-link { width: 32px; }
+}
+
+@media (max-width: 319px) {
+  .brand-mark { display: none; }
+}
 
 .medal-podium { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: clamp(4px, 2vw, 12px); padding: 8px 0 0; }
 .podium-place { --medal-ink: var(--g3-ink); --medal-fill: var(--g3-fill); --medal-line: var(--g3-line); --step-height: 71px; min-width: 0; text-align: center; }
