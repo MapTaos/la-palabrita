@@ -12,6 +12,7 @@ const icons = {
   grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   chart: '<path d="M3 3v18h18M6 16l5-5 4 3 6-7"/>',
   award: '<circle cx="12" cy="8" r="5"/><path d="m9 12-2 9 5-3 5 3-2-9"/>',
+  book: '<path d="M12 5c-2.7-2-5.7-2.3-9-1v15c3.3-1.3 6.3-1 9 1 2.7-2 5.7-2.3 9-1V4c-3.3-1.3-6.3-1-9 1Zm0 0v15"/>',
   lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/>',
   unlock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 7.5-2m-3.5 9v3"/>',
   left: '<path d="m15 6-6 6 6 6"/>',
@@ -36,8 +37,8 @@ const shortMonths = new Intl.DateTimeFormat('es-ES', { month: 'short', timeZone:
 const groupNumber = (groups, id) => groups.findIndex((group) => group.includes(id)) + 1;
 const capitalize = (value) => value[0].toUpperCase() + value.slice(1);
 const navItems = [
-  ['hoy', 'Hoy', 'calendar'], ['mes', 'Mes', 'grid'], ['evolucion', 'Evolución', 'chart'],
-  ['medallas', 'Medallas', 'award']
+  ['hoy', 'Hoy', 'calendar'], ['mes', 'Mes', 'grid'], ['medallas', 'Medallas', 'award'],
+  ['evolucion', 'Evolución', 'chart'], ['palabras', 'Palabras', 'book']
 ];
 const THEME_STORAGE = 'la-palabra-del-dia-tema';
 const RECOVERY_REDIRECT = 'https://maptaos.github.io/la-palabrita/';
@@ -86,7 +87,7 @@ const community = createCommunity({
 
 function route() {
   const value = location.hash.slice(1);
-  return ['ayuda', 'admin', 'palabras'].includes(value) || navItems.some(([id]) => id === value) ? value : 'hoy';
+  return ['ayuda', 'admin'].includes(value) || navItems.some(([id]) => id === value) ? value : 'hoy';
 }
 
 function readAuthLink() {
@@ -162,6 +163,7 @@ function renderAccount() {
   account.innerHTML = `${admin ? `<a class="button button-icon admin-link" href="#admin" data-community-label="Admin"
       data-word-warning="${alertLabel}" ${current === 'admin' ? 'aria-current="page"' : ''}>${icon('settings')}${communityBadge('reports')}</a>` : ''}
     <button class="button button-icon theme-button" type="button" id="theme-button" data-theme-toggle></button>
+    ${accountMenu()}
     <button class="button button-icon community-control" type="button" data-open-community="notice"
       data-community-label="Avisos" aria-label="Avisos" title="Avisos">${icon('megaphone')}${communityBadge('notice')}</button>`;
   updateThemeButton();
@@ -170,12 +172,11 @@ function renderAccount() {
 
 function accountMenu() {
   const name = escape(nameOf(state.player));
-  return `<details class="dock-account" id="account-menu">
-    <summary class="community-control" aria-label="Cuenta de ${name}" data-community-label="Cuenta de ${name}">
+  return `<details class="header-account" id="account-menu">
+    <summary class="button button-icon community-control" aria-label="Cuenta de ${name}" data-community-label="Cuenta de ${name}">
       ${icon('user')}${state.admin ? '' : communityBadge('reports')}
     </summary>
     <div class="account-menu">
-      <a class="account-item words-link" href="#palabras"${current === 'palabras' ? ' aria-current="page"' : ''}>Palabras</a>
       ${state.admin ? '' : '<button class="account-item" type="button" data-open-community="reports">Reportar un problema o sugerencia</button>'}
       <button class="account-item" type="button" data-request-recovery>Restablecer contraseña</button>
       <button class="account-item" type="button" data-sign-out>Cerrar sesión</button>
@@ -197,8 +198,7 @@ function updateThemeButton() {
 function renderNav() {
   navigation.hidden = false;
   navigation.innerHTML = navItems.map(([id, label, symbol]) =>
-    `<a href="#${id}"${current === id ? ' aria-current="page"' : ''}>${icon(symbol)}<span>${label}</span></a>`).join('') + accountMenu();
-  updateCommunityBadges(community.overview);
+    `<a href="#${id}"${current === id ? ' aria-current="page"' : ''}>${icon(symbol)}<span>${label}</span></a>`).join('');
 }
 
 function playerLink(id, name = nameOf(id)) {
@@ -561,9 +561,14 @@ function monthView() {
 }
 
 function helpView() {
-  return `<header class="page-head"><h1>Ayuda</h1></header>
+  return `<header class="page-head"><h1>Información de LaPalabrita</h1></header>
     <section class="panel card help-section" aria-labelledby="help-daily"><h2 id="help-daily">Jornada diaria</h2>
       <p>La clasificación de Hoy se actualiza con las partidas registradas. Guarda tu resultado de hoy para ver el resultado del día y las estadísticas del mes en curso de los demás jugadores. La jornada empieza a las 06:00 y termina a las 05:59 del día siguiente, hora de Galicia. La palabra se muestra cuando comienza la jornada siguiente.</p>
+    </section>
+    <section class="section panel card help-section" aria-labelledby="help-messages"><h2 id="help-messages">Mensajes al administrador</h2>
+      <p>Abre el menú de usuario en la parte superior y pulsa <strong>Reportar un problema o sugerencia</strong>. El administrador recibe el mensaje y te responde en la misma conversación. Solo tú y el administrador podéis verla.</p>
+      <p>El triángulo amarillo del botón de usuario indica que tienes una respuesta nueva. Al abrir la conversación, verás los últimos cinco mensajes en total.</p>
+      <p>Si pulsas <strong>Borrar conversación</strong> y confirmas, se eliminan definitivamente todos los mensajes para ambos, incluidos los anteriores a los cinco que se muestran. El administrador también puede borrarlos.</p>
     </section>
     <section class="section panel card help-section" aria-labelledby="help-scoring"><h2 id="help-scoring">Cómo se calcula la clasificación</h2>
       <p>La media es la suma de los intentos dividida entre las partidas jugadas más las faltas. Cada acierto cuenta por sus intentos, de 1 a 6. Un X/6 y una falta valen 7. El X/6 cuenta como partida jugada y la falta se cuenta al cerrar el día, desde el día 1 del mes.</p>
@@ -1074,7 +1079,7 @@ document.addEventListener('click', async (event) => {
   const target = event.target.closest('button');
   const menu = document.getElementById('account-menu');
   if (menu?.open && !menu.contains(event.target)) menu.open = false;
-  const link = event.target.closest('.brand, .help-link, .admin-link, .words-link, #navigation a');
+  const link = event.target.closest('.brand, .help-link, .admin-link, #navigation a');
   if (link && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
     event.preventDefault();
     if (state) jump(link.hash.slice(1));

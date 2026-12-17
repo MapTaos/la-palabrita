@@ -15,6 +15,8 @@
   --accent: #bdf27f;
   --accent-strong: #cdf99b;
   --accent-bg: #293823;
+  --info-fill: #213952;
+  --info-line: #4f80b5;
   --sand: #eed493;
   --danger: #ffaaa3;
   --session-name: #7eeaff;
@@ -67,12 +69,12 @@ small { font-size: .81rem; }
 .skip-link:focus { transform: none; }
 .site-header { border-bottom: 1px solid var(--line-soft); background: #171d2be8; }
 .header-inner, .page { width: min(1080px, calc(100% - 64px)); margin-inline: auto; }
-.header-inner { min-height: 72px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.header-inner { min-height: 72px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding-block: 8px; }
 .brand { display: inline-flex; align-items: center; gap: 12px; font-weight: 720; font-size: clamp(1.25rem, 5vw, 1.55rem); letter-spacing: -.045em; white-space: nowrap; }
 .brand-mark { display: grid; grid-template-columns: repeat(2, 7px); gap: 3px; padding: 7px; border: 1px solid #3a4e30; border-radius: 8px; background: #222c1d; }
 .brand-mark i { width: 7px; height: 7px; border-radius: 1.5px; background: #7f9f65; }
 .brand-mark i:first-child, .brand-mark i:last-child { background: var(--accent); }
-.account { display: flex; align-items: center; gap: 12px; }
+.account { position: relative; display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
 .account-menu {
   position: absolute;
   top: calc(100% + 11px);
@@ -275,14 +277,12 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
   box-shadow: 0 10px 36px #0009;
   backdrop-filter: blur(15px);
 }
-.dock > a, .dock-account summary { min-height: 51px; color: #bcc5b9; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 3px; border: 1px solid var(--button-line); border-radius: 10px; font-size: .75rem; font-weight: 640; }
-.dock > a:hover, .dock-account summary:hover { background: #2b352a; color: var(--text); }
-.dock > a[aria-current="page"], .dock-account[open] summary { background: #303e28; color: var(--accent); }
+.dock > a { min-height: 51px; color: #bcc5b9; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 3px; border: 1px solid var(--button-line); border-radius: 10px; font-size: .75rem; font-weight: 640; }
+.dock > a:hover { background: #2b352a; color: var(--text); }
+.dock > a[aria-current="page"] { background: #303e28; color: var(--accent); }
 .dock .icon { width: 18px; height: 18px; }
-.dock-account { min-width: 0; }
-.dock-account summary { cursor: pointer; min-width: 0; padding-inline: 3px; }
-.dock-account summary > .icon { width: 22px; height: 22px; }
-.dock-account .account-menu { inset: auto 0 calc(100% + 8px) auto; }
+.header-account summary { cursor: pointer; }
+.header-account summary > .icon { width: 20px; height: 20px; }
 .admin-link { position: relative; }
 .admin-link[aria-current="page"] { color: var(--accent); }
 .admin-word-alert { position: absolute; top: -4px; right: -4px; color: #4d3400; pointer-events: none; }
@@ -424,6 +424,7 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
   --button-line: #7a8a74; --button-line-hover: #60755a;
   --muted: #51624e; --subtle: #61705e; --accent: #285e22;
   --accent-strong: #214d1b; --accent-bg: #e1efd9; --danger: #a52929;
+  --info-fill: #dbeafe; --info-line: #93c5fd;
   --session-name: #006175; --table-head: #dfe7dc; --row-hover: #e3ebe0; --row-self: #dcecf0;
   --best-fill: #d4edf8; --best-text: #134d6d; --inactive-fill: #fbe8e8;
   --promotion-fill: #d4e2d0; --promotion-ink: #35572f; --promotion-line: #829b75;
@@ -442,8 +443,8 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 :root[data-theme="light"] body { background: radial-gradient(ellipse 980px 490px at 69% 0%, #d2dbcc, transparent 80%), var(--bg); }
 :root[data-theme="light"] :is(.site-header, .dock, .account-menu) { background: #e7ebe3f5; }
 :root[data-theme="light"] :is(.dock, .account-menu) { border-color: var(--line); box-shadow: 0 10px 30px #20331c23; }
-:root[data-theme="light"] :is(.dock > a, .dock-account summary) { color: var(--muted); }
-:root[data-theme="light"] :is(.dock > a:hover, .dock > a[aria-current="page"], .dock-account summary:hover, .dock-account[open] summary, .group-card summary:not(.standings-group-heading):hover) { background: var(--accent-bg); color: var(--accent); }
+:root[data-theme="light"] .dock > a { color: var(--muted); }
+:root[data-theme="light"] :is(.dock > a:hover, .dock > a[aria-current="page"], .group-card summary:not(.standings-group-heading):hover) { background: var(--accent-bg); color: var(--accent); }
 :root[data-theme="light"] .brand-mark { background: #e3eedf; border-color: var(--g1-line); }
 :root[data-theme="light"] :is(.button:not(.button-primary), textarea, .field-input) { background: var(--surface); }
 :root[data-theme="light"] :is(textarea, .field-input) { border-color: var(--line); }
@@ -475,9 +476,8 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 }
 @media (max-width: 510px) {
   .header-inner, .page { width: calc(100% - 26px); }
-  .header-inner { position: relative; gap: 9px; }
+  .header-inner { gap: 5px 8px; }
   .brand { gap: 7px; }
-  .account { gap: 0; }
   .brand-mark { padding: 5px; }
   h1 { font-size: clamp(2.4rem, 10vw, 3.2rem); }
   .context-line { font-size: .77rem; gap: 6px; }
@@ -504,7 +504,7 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
   .standings-table .col-avg { width: 46px; }
   .standings-table .col-zone { width: 33px; }
   .account { gap: 4px; }
-  .theme-button { min-height: 34px; width: 34px; }
+  .account .button-icon { min-height: 34px; width: 34px; }
   .wide-table .sticky-player { min-width: 123px; max-width: 156px; padding-inline: 8px; }
   .table-panel-heading, .roster-form { padding-inline: 14px; }
 }
@@ -582,8 +582,9 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 :is(.personal-result, .past-word-row) .tile { width: clamp(21px, 6vw, 28px); font-size: .87rem; border-radius: 4px; }
 .today-word-entry form { margin-top: 10px; }
 .brand-tools { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.help-link { display: grid; place-items: center; min-width: 25px; height: 32px; border-radius: 6px; color: var(--accent); font-size: 1rem; }
-.help-link:hover, .help-link[aria-current="page"] { background: var(--accent-bg); }
+:root .brand-tools .button.help-link { gap: 4px; min-height: 36px; padding: 5px 8px; font-size: .82rem; white-space: nowrap; background: var(--info-fill); border-color: var(--info-line); }
+:root .help-link[aria-current="page"] { text-decoration: underline; text-underline-offset: 3px; }
+:root .header-account[open] > summary.button { background: var(--accent-bg); color: var(--accent); }
 .help-section p, .help-section .calculation-example { margin-top: 8px; }
 
 .medal-podium { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: clamp(4px, 2vw, 12px); padding: 8px 0 0; }
