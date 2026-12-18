@@ -817,11 +817,11 @@ function dailyChart(days, series, group, size) {
   const bottom = height - 31;
   const x = (index) => left + 6 + index * (width - left - right - 12) / (days.length - 1);
   const y = (position) => top + 8 + (position - 1) * (bottom - top - 16) / Math.max(1, size - 1);
-  const promoted = group > 1 ? Math.min(3, size) : 0;
-  const relegated = group < GROUP_SIZES.length ? Math.min(3, size - promoted) : 0;
+  const topPlaces = Math.min(3, size);
+  const relegated = group < GROUP_SIZES.length ? Math.min(3, size - topPlaces) : 0;
   const zones = [
-    { type: 'up', label: 'Ascenso', first: 1, last: promoted },
-    { type: 'stay', label: 'Permanencia', first: promoted + 1, last: size - relegated },
+    { type: group === 1 ? 'medal' : 'up', label: group === 1 ? 'Medallas' : 'Ascenso', first: 1, last: topPlaces },
+    { type: 'stay', label: 'Permanencia', first: topPlaces + 1, last: size - relegated },
     { type: 'down', label: 'Descenso', first: size - relegated + 1, last: size }
   ].filter(({ first, last }) => first <= last);
   const boundary = (rank) => rank === 0 ? top : rank === size ? bottom : (y(rank) + y(rank + 1)) / 2;

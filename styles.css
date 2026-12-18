@@ -241,6 +241,7 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .daily-evolution-chart { width: 100%; }
 .daily-evolution-chart text { font-size: 12px; }
 .daily-evolution-chart .chart-zone { fill: var(--zone-fill); fill-opacity: .72; }
+.daily-evolution-fit [data-month-zone="stay"] { --zone-fill: transparent; --zone-line: var(--line); }
 .daily-evolution-chart .daily-chart-outline { fill: none; stroke: var(--line); }
 .daily-zone-key { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: center; color: var(--muted); font-size: .75rem; }
 .daily-zone-key span { display: inline-flex; align-items: center; gap: 4px; }
@@ -546,7 +547,7 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .group-card > .standings-group-heading .icon { color: var(--group-ink); }
 [data-month-zone="up"] { --zone-fill: var(--promotion-fill); --zone-line: var(--promotion-line); }
 [data-month-zone="down"] { --zone-fill: var(--relegation-fill); --zone-line: var(--relegation-line); }
-.standings-table tr[data-month-zone="medal"] { --zone-fill: var(--g3-fill); --zone-line: var(--g3-line); }
+[data-month-zone="medal"] { --zone-fill: var(--g3-fill); --zone-line: var(--g3-line); }
 [data-month-zone="stay"] { --zone-fill: var(--stay-fill); --zone-line: var(--stay-line); }
 .zone-badge[data-zone="stay"] { background: var(--stay-fill); color: var(--stay-ink); }
 .standings-table tr[data-month-zone] { background: var(--zone-fill, transparent); }
