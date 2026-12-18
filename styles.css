@@ -237,6 +237,11 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .chart-shell { margin: 13px 0 0 -6px; overflow: auto; }
 .chart { display: block; max-width: none; height: auto; overflow: visible; }
 .chart text { font-family: var(--font); font-size: 10px; fill: var(--muted); }
+.daily-evolution-fit { max-width: 650px; margin: 13px auto 0; }
+.daily-evolution-chart { width: 100%; }
+.daily-evolution-chart text { font-size: 12px; }
+.daily-evolution-player { min-width: 0; max-width: 100%; }
+.daily-evolution-player select { display: block; max-width: 100%; }
 .chart .chart-band { fill: var(--group-fill); stroke: var(--group-line); stroke-width: 1; opacity: .65; }
 .chart .chart-group { fill: var(--group-ink); font-size: 13px; font-weight: 760; }
 .chart .chart-point { fill: var(--group-ink); }

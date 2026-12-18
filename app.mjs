@@ -62,6 +62,10 @@ let evolutionEnd = selectedMonth;
 let evolutionRange = '6';
 let selectedPlayers = new Set();
 let filterGroup = null;
+let dailyEvolutionMonth = selectedMonth;
+let dailyEvolutionPlayer = null;
+let dailyEvolutionPeers = new Set();
+const dailyEvolutionCache = new WeakMap();
 const accordions = new Map();
 const pastedResults = new WeakMap();
 let toastTimer;
@@ -206,9 +210,10 @@ function playerLink(id, name = nameOf(id)) {
 }
 
 function calendarControls(kind, previousDisabled, nextDisabled, source = 'header') {
-  const compact = kind !== 'evolution';
+  const compact = !['evolution', 'daily-evolution'].includes(kind);
   const arrowClass = compact ? 'button' : 'button button-icon';
-  const label = kind === 'day' ? 'días' : source === 'categories' ? 'meses en Resultados por categoría' : 'meses';
+  const label = kind === 'day' ? 'días' : source === 'categories' ? 'meses en Resultados por categoría'
+    : kind === 'daily-evolution' ? 'meses de evolución diaria' : 'meses';
   return `<div class="calendar-controls${compact ? ' compact-period-controls' : ''}" role="group" aria-label="Navegación por ${label}" data-period-source="${source}">
     <button class="${arrowClass}" type="button" data-period="${kind}" data-step="-1" aria-label="${kind === 'day' ? 'Día anterior' : 'Mes anterior'}" ${previousDisabled ? 'disabled' : ''}>${compact ? '<span aria-hidden="true">◀</span> Anterior' : icon('left')}</button>
     <button class="button" type="button" data-period="${kind}" data-step="0">${kind === 'day' ? 'Hoy' : kind === 'medal' ? 'Último' : 'Actual'}</button>
@@ -699,14 +704,32 @@ function medalView() {
     </section>` : ''}`;
 }
 
-function playerColor(id) {
-  const index = [...selectedPlayers].indexOf(id);
+function playerColor(id, selection = selectedPlayers) {
+  const index = [...selection].indexOf(id);
   return index >= 0 ? 'var(--series-' + (index % colors.length) + ', ' + colors[index % colors.length] + ')' : 'var(--muted)';
 }
 
 function shortMonthLabel(month) {
   const short = shortMonths.format(new Date(month + '-01')).replace('.', '');
   return short + ' ' + month.slice(2, 4);
+}
+
+function chartMarker({ id, group, x, y, month, day, value, color = playerColor(id) }) {
+  const date = day ? dateDisplay(day) : month;
+  return `<g class="chart-marker" role="button" tabindex="0" data-point-player="${id}" data-${day ? 'day' : 'month'}="${date}" data-value="${value}"
+    aria-label="${escape(nameOf(id))} · ${date} · ${value}" aria-pressed="false">
+    <circle class="chart-hit" cx="${x}" cy="${y}" r="${day ? 5 : 10}"/>
+    <circle class="chart-point" data-group="${group}" cx="${x}" cy="${y}" r="${day ? 3 : 4.3}" style="stroke:${color};stroke-width:1.4"/>
+  </g>`;
+}
+
+function chartDetails(series) {
+  return `<p class="chart-selection" role="status" hidden></p>
+    <div class="legend">${series.map(({ id, color = playerColor(id) }) => `<span><i style="--color:${color}"></i>${playerName(id)}</span>`).join('')}</div>`;
+}
+
+function chartPlayerButton(id, selected, filter, color = playerColor(id)) {
+  return `<button class="button button-small" type="button" data-${filter}="${id}" aria-pressed="${selected}"><span class="filter-dot" style="--color:${color}"></span>${playerName(id)}</button>`;
 }
 
 function chartView(months, series, now, groupSizes, overallMax) {
@@ -736,11 +759,7 @@ function chartView(months, series, now, groupSizes, overallMax) {
       if (!point) return '';
       const month = capitalize(monthLabel(months[index]));
       const value = point.overallPosition + 'º/G' + point.group;
-      return `<g class="chart-marker" role="button" tabindex="0" data-point-player="${id}" data-month="${month}" data-value="${value}"
-        aria-label="${escape(nameOf(id))} · ${month} · ${value}" aria-pressed="false">
-        <circle class="chart-hit" cx="${x(index)}" cy="${y(point)}" r="10"/>
-        <circle class="chart-point" data-group="${point.group}" cx="${x(index)}" cy="${y(point)}" r="4.3" style="stroke:${color};stroke-width:1.4"/>
-      </g>`;
+      return chartMarker({ id, group: point.group, x: x(index), y: y(point), month, value });
     }).join('');
     return segments + markers;
   }).join('');
@@ -765,8 +784,115 @@ function chartView(months, series, now, groupSizes, overallMax) {
       ${months.map((month, index) => `<text class="chart-month" x="${x(index)}" y="${axisLabelY}" text-anchor="end"
         transform="rotate(-55 ${x(index)} ${axisLabelY})">${shortMonthLabel(month)}</text>`).join('')}
     </svg></div>
-    <p class="chart-selection" role="status" hidden></p>
-    <div class="legend">${series.map(({ id }) => `<span><i style="--color:${playerColor(id)}"></i>${playerName(id)}</span>`).join('')}</div>`;
+    ${chartDetails(series)}`;
+}
+
+function dailyEvolutionData(month) {
+  let months = dailyEvolutionCache.get(state);
+  if (!months) {
+    months = new Map();
+    dailyEvolutionCache.set(state, months);
+  }
+  if (months.has(month)) return months.get(month);
+
+  const end = monthEnd(month);
+  const days = Array.from({ length: Number(end.slice(-2)) }, (_, index) => dateShift(month + '-01', index));
+  const snapshots = days.map((day) => day <= state.clock.day
+    ? leagueMonth(state, month, day, state.player, { livePreview: true }) : null);
+  const groups = GROUP_SIZES.map((_, index) =>
+    [...new Set(snapshots.flatMap((snapshot) => snapshot?.groups[index] ?? []))]
+      .sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'es')));
+  const data = { days, snapshots, groups };
+  months.set(month, data);
+  return data;
+}
+
+function dailyChart(days, series, group, size) {
+  if (!series.length) return '<p class="empty">No hay puestos diarios disponibles para esta selección.</p>';
+  const width = 390;
+  const height = 220;
+  const left = 32;
+  const right = 12;
+  const top = 14;
+  const bottom = height - 31;
+  const x = (index) => left + 6 + index * (width - left - right - 12) / (days.length - 1);
+  const y = (position) => top + 8 + (position - 1) * (bottom - top - 16) / Math.max(1, size - 1);
+  const traces = series.map(({ id, points, color }) => {
+    const segments = points.map((point, index) => {
+      const previous = points[index - 1];
+      if (!point || !previous) return '';
+      return `<line x1="${x(index - 1)}" y1="${y(previous.position)}" x2="${x(index)}" y2="${y(point.position)}"
+        style="stroke:${color}" stroke-width="2.3" ${point.provisional || previous.provisional ? 'stroke-dasharray="4 3"' : ''}/>`;
+    }).join('');
+    const markers = points.map((point, index) => {
+      if (!point) return '';
+      const value = point.overallPosition + 'º/G' + group
+        + (point.position === point.overallPosition ? '' : ' · ' + point.position + 'º del grupo')
+        + (point.provisional ? ' · Provisional' : '');
+      return chartMarker({ id, group, x: x(index), y: y(point.position), day: days[index], value, color });
+    }).join('');
+    return segments + markers;
+  }).join('');
+  const currentIndex = days.indexOf(state.clock.day);
+  return `<div class="daily-evolution-fit">
+    <svg class="chart daily-evolution-chart" viewBox="0 0 ${width} ${height}" role="group"
+      aria-label="Evolución diaria del puesto dentro del Grupo ${group}" data-group="${group}">
+      <rect class="chart-band" x="${left}" y="${top}" width="${width - left - right}" height="${bottom - top}" rx="5"/>
+      ${Array.from({ length: size }, (_, index) => index + 1)
+        .filter((position) => size <= 10 || position === 1 || position === size || position % Math.ceil(size / 9) === 0)
+        .map((position) => `<line class="archive-gridline" x1="${left}" y1="${y(position)}" x2="${width - right}" y2="${y(position)}"/>
+          <text x="${left - 5}" y="${y(position) + 4}" text-anchor="end">${position}º</text>`).join('')}
+      ${currentIndex < 0 ? '' : `<line class="provisional" x1="${x(currentIndex)}" y1="${top}" x2="${x(currentIndex)}" y2="${bottom}"/>`}
+      ${traces}
+      ${days.map((day, index) => {
+        const number = index + 1;
+        if (number !== 1 && number !== days.length && (number % 5 !== 0 || number >= days.length - 1)) return '';
+        return `<text x="${x(index)}" y="${bottom + 19}" text-anchor="middle">${number}</text>`;
+      }).join('')}
+    </svg>
+    ${chartDetails(series)}
+  </div>`;
+}
+
+function dailyEvolutionView(now) {
+  const month = dailyEvolutionMonth;
+  const { days, snapshots, groups } = dailyEvolutionData(month);
+  const player = dailyEvolutionPlayer ?? state.player;
+  const group = groupNumber(groups, player);
+  const peers = group ? groups[group - 1].filter((id) => id !== player) : [];
+  const selected = group ? [player, ...peers.filter((id) => dailyEvolutionPeers.has(id))] : [];
+  const series = selected.map((id) => ({
+    id,
+    color: playerColor(id, selected),
+    points: snapshots.map((snapshot, index) => {
+      const row = snapshot?.ranked[group - 1]?.find((entry) => entry.id === id);
+      const position = row?.position ?? row?.provisionalPosition;
+      return position == null ? null : {
+        position,
+        overallPosition: row.overallPosition ?? row.overallProvisionalPosition,
+        provisional: row.provisionalPosition != null || days[index] === state.clock.day
+      };
+    })
+  })).filter(({ points }) => points.some(Boolean));
+  return `<section class="section panel card" aria-labelledby="daily-evolution-title" data-evolution-chart>
+    <div class="chart-options">
+      <div><h2 id="daily-evolution-title">Puestos por día</h2>
+        <p><time datetime="${month}">${capitalize(monthLabel(month))}</time>${group ? ' · Grupo ' + group : ''}</p>
+      </div>
+      ${calendarControls('daily-evolution', month === firstMonth(state), month === now, 'daily-evolution')}
+    </div>
+    ${dailyChart(days, series, group, peers.length + 1)}
+    <div class="chart-player-options">
+      <div class="chart-options"><label class="daily-evolution-player" for="daily-evolution-player"><span class="field-label">Jugador de referencia</span>
+        <select id="daily-evolution-player" class="field-input">
+          ${group ? '' : `<option value="${player}" selected>${escape(nameOf(player))} (sin grupo ese mes)</option>`}
+          ${groups.map((ids, index) => ids.length ? `<optgroup label="Grupo ${index + 1}">
+            ${ids.map((id) => `<option value="${id}" ${id === player ? 'selected' : ''}>${escape(nameOf(id))}</option>`).join('')}</optgroup>` : '').join('')}
+        </select></label></div>
+      ${peers.length ? `<div class="player-filters" role="group" aria-label="Comparar jugadores del Grupo ${group}">
+        ${peers.map((id) => chartPlayerButton(id, dailyEvolutionPeers.has(id), 'daily-evolution-peer', playerColor(id, selected))).join('')}</div>` : ''}
+    </div>
+  </section>`;
 }
 
 function rangeButtons(source) {
@@ -850,7 +976,7 @@ function evolutionView() {
     <div><div class="context-line">${icon('chart')} Hasta ${monthLabel(evolutionEnd)}</div>
     <h1>Evolución</h1><p>El grupo y el puesto que ocupó cada jugador mes a mes. El mes en curso es provisional.</p></div>
     <div class="head-aside">${calendarControls('evolution', evolutionEnd === first, evolutionEnd === now)}</div></header>
-    <section class="panel card" aria-labelledby="evolution-players">
+    <section class="panel card" aria-labelledby="evolution-players" data-evolution-chart>
       <div class="chart-options"><h2 id="evolution-players">Puestos por mes</h2>
       ${rangeButtons('chart')}</div>
       ${chartView(months, series, now, groupSizes, overallMax)}
@@ -864,9 +990,10 @@ function evolutionView() {
           <button class="button button-text" type="button" data-clear-players>Limpiar selección</button>
         </div></div>
         <div class="player-filters">${filterIds.sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'es')).map((id) =>
-          `<button class="button button-small" type="button" data-player-filter="${id}" aria-pressed="${selectedPlayers.has(id)}"><span class="filter-dot" style="--color:${playerColor(id)}"></span>${playerName(id)}</button>`).join('')}</div>
+          chartPlayerButton(id, selectedPlayers.has(id), 'player-filter')).join('')}</div>
       </div>
     </section>
+    ${dailyEvolutionView(now)}
     ${evolutionTable(months, snapshots, now)}`;
 }
 
@@ -1006,7 +1133,8 @@ const views = { hoy: todayView, mes: monthView, evolucion: evolutionView, medall
 
 function navigationSnapshot() {
   return { view: current, selectedDay, selectedMonth, medalMonth, evolutionEnd,
-    evolutionRange, selectedPlayers: [...selectedPlayers], filterGroup };
+    evolutionRange, selectedPlayers: [...selectedPlayers], filterGroup,
+    dailyEvolutionMonth, dailyEvolutionPlayer, dailyEvolutionPeers: [...dailyEvolutionPeers] };
 }
 
 function rememberNavigation(method = 'replaceState', url = location.href) {
@@ -1028,8 +1156,8 @@ function restoreNavigation(entry, top = true) {
     const month = today.slice(0, 7);
     const lastClosed = monthShift(month, -1);
     const first = firstMonthlyRecord(state);
-    const boundedMonth = (value, latest) =>
-      validDay(value + '-01') && value >= first && value <= latest ? value : latest;
+    const boundedMonth = (value, latest, earliest = first) =>
+      validDay(value + '-01') && value >= earliest && value <= latest ? value : latest;
     selectedDay = validDay(saved.selectedDay) && saved.selectedDay >= firstDailyDate() && saved.selectedDay <= today ? saved.selectedDay : today;
     selectedMonth = boundedMonth(saved.selectedMonth, month);
     medalMonth = boundedMonth(saved.medalMonth, lastClosed);
@@ -1037,6 +1165,9 @@ function restoreNavigation(entry, top = true) {
     evolutionRange = ['6', '12', 'all'].includes(saved.evolutionRange) ? saved.evolutionRange : '6';
     selectedPlayers = new Set((saved.selectedPlayers ?? [state.player]).filter((id) => displayedPlayer(id)));
     filterGroup = [1, 2, 3, 4, 'history'].includes(saved.filterGroup) ? saved.filterGroup : null;
+    dailyEvolutionMonth = boundedMonth(saved.dailyEvolutionMonth, month, firstMonth(state));
+    dailyEvolutionPlayer = playerById(state, saved.dailyEvolutionPlayer) ? saved.dailyEvolutionPlayer : null;
+    dailyEvolutionPeers = new Set((saved.dailyEvolutionPeers ?? []).filter((id) => playerById(state, id)));
   }
   render({ top });
   if (top && current === 'hoy') void refreshSnapshot();
@@ -1077,13 +1208,14 @@ function adjustPeriod(kind, step, source) {
   const previous = navigationSnapshot();
   const month = state.clock.day.slice(0, 7);
   const before = kind === 'day' ? selectedDay : kind === 'month' ? selectedMonth :
-    kind === 'medal' ? medalMonth : evolutionEnd;
+    kind === 'medal' ? medalMonth : kind === 'evolution' ? evolutionEnd : dailyEvolutionMonth;
   if (kind === 'day') selectedDay = step ? dateShift(selectedDay, step) : state.clock.day;
   if (kind === 'month') selectedMonth = step ? monthShift(selectedMonth, step) : month;
   if (kind === 'medal') medalMonth = step ? monthShift(medalMonth, step) : monthShift(month, -1);
   if (kind === 'evolution') evolutionEnd = step ? monthShift(evolutionEnd, step) : month;
+  if (kind === 'daily-evolution') dailyEvolutionMonth = step ? monthShift(dailyEvolutionMonth, step) : month;
   const after = kind === 'day' ? selectedDay : kind === 'month' ? selectedMonth :
-    kind === 'medal' ? medalMonth : evolutionEnd;
+    kind === 'medal' ? medalMonth : kind === 'evolution' ? evolutionEnd : dailyEvolutionMonth;
   if (after !== before) rememberTransition(previous);
   const controls = '[data-period-source="' + source + '"]';
   const buttons = controls + ' [data-period="' + kind + '"]';
@@ -1143,7 +1275,7 @@ document.addEventListener('click', async (event) => {
     }
     return;
   }
-  const { period, step, evolve, range, playerFilter, selectGroup, departure } = target.dataset;
+  const { period, step, evolve, range, playerFilter, dailyEvolutionPeer, selectGroup, departure } = target.dataset;
   if (period) {
     adjustPeriod(period, Number(step), target.closest('.calendar-controls').dataset.periodSource);
   } else if (target.hasAttribute('data-theme-toggle')) {
@@ -1175,6 +1307,10 @@ document.addEventListener('click', async (event) => {
     if (selectedPlayers.has(playerFilter)) selectedPlayers.delete(playerFilter);
     else selectedPlayers.add(playerFilter);
     render({ focus: '[data-player-filter="' + playerFilter + '"]' });
+  } else if (dailyEvolutionPeer) {
+    if (dailyEvolutionPeers.has(dailyEvolutionPeer)) dailyEvolutionPeers.delete(dailyEvolutionPeer);
+    else dailyEvolutionPeers.add(dailyEvolutionPeer);
+    render({ focus: '[data-daily-evolution-peer="' + dailyEvolutionPeer + '"]' });
   } else if (selectGroup) {
     const groups = leagueMonth(state, state.clock.day.slice(0, 7)).groups;
     const ids = selectGroup === 'history'
@@ -1254,6 +1390,10 @@ main.addEventListener('change', (event) => {
   } else if (event.target.id === 'filter-group') {
     filterGroup = event.target.value === 'history' ? 'history' : Number(event.target.value);
     render({ focus: '#filter-group' });
+  } else if (event.target.id === 'daily-evolution-player') {
+    dailyEvolutionPlayer = event.target.value;
+    dailyEvolutionPeers.clear();
+    render({ focus: '#daily-evolution-player' });
   }
 });
 
@@ -1394,11 +1534,12 @@ main.addEventListener('paste', (event) => {
 });
 
 function showChartPoint(point) {
-  main.querySelector('.chart-marker[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
+  const chart = point.closest('[data-evolution-chart]');
+  chart.querySelector('.chart-marker[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
   point.setAttribute('aria-pressed', 'true');
-  const label = main.querySelector('.chart-selection');
-  const { pointPlayer, month, value } = point.dataset;
-  label.innerHTML = playerName(pointPlayer) + ' · ' + escape(month) + ' · <strong>' + escape(value) + '</strong>';
+  const label = chart.querySelector('.chart-selection');
+  const { pointPlayer, day, month, value } = point.dataset;
+  label.innerHTML = playerName(pointPlayer) + ' · ' + escape(day ?? month) + ' · <strong>' + escape(value) + '</strong>';
   label.hidden = false;
 }
 
@@ -1602,6 +1743,9 @@ function renderAccess(error = '', loading = false, { recover = false, email = ''
 function replaceSnapshot(snapshot, archive = state?.archive ?? null) {
   const changedDay = !state || state.clock.day !== snapshot.clock.day;
   const changedPlayer = !state || state.player !== snapshot.player;
+  if (changedPlayer || (changedDay && dailyEvolutionMonth === state?.clock.day.slice(0, 7))) {
+    dailyEvolutionMonth = snapshot.clock.day.slice(0, 7);
+  }
   state = { ...snapshot, archive };
   if (changedPlayer || changedDay) {
     selectedDay = state.clock.day;
@@ -1612,6 +1756,8 @@ function replaceSnapshot(snapshot, archive = state?.archive ?? null) {
   if (changedPlayer) {
     selectedPlayers = new Set([state.player]);
     filterGroup = null;
+    dailyEvolutionPlayer = null;
+    dailyEvolutionPeers = new Set();
     playerAccess = null;
     playerAccessError = '';
     accordions.clear();
