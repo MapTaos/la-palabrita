@@ -957,19 +957,21 @@ function adminRoster() {
   </section>`;
 }
 
-function wordForm(id, day, word, limit) {
-  const historical = id === 'past-word-form';
-  const dateField = historical ? `<div class="past-word-row"><label class="past-word-date"><span class="field-label">Fecha de la jornada</span>
-      <input class="field-input" type="date" name="wordDay" value="${day}" max="${limit}" required></label>
-      ${word ? tiles(word) : ''}</div>` : '';
-  return `<form id="${id}" data-word-form data-day="${day}">
-    ${dateField}
-    ${historical && word ? '' : `
-      <p class="field-label" id="${id}-instructions">Cinco letras, sin acentos ni espacios.</p>
+function wordFields(id, word) {
+  return `<p class="field-label" id="${id}-instructions">Cinco letras, sin acentos ni espacios.</p>
       <div class="tiles">${Array.from({ length: 5 }, (_, index) => `<input type="text" class="tile letter-field" name="letter" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" autocorrect="off"
         value="${escape(word?.[index] ?? '')}" placeholder="·" aria-label="Letra ${index + 1}" aria-describedby="${id}-instructions ${id}-error">`).join('')}</div>
       <div class="actions"><button class="button button-primary" type="button" data-save-word>${icon('check')} Guardar palabra</button>
-        ${word ? '<span class="pill">' + icon('lock') + 'Guardada · En espera</span>' : ''}</div>`}
+        ${word ? '<span class="pill">' + icon('lock') + 'Guardada · En espera</span>' : ''}</div>`;
+}
+
+function wordForm(id, day, word, limit) {
+  const historical = id === 'past-word-form';
+  return `<form id="${id}" data-word-form data-day="${day}">
+    ${historical ? `<div class="past-word-row"><label class="past-word-date"><span class="field-label">Fecha de la jornada</span>
+      <input class="field-input" type="date" name="wordDay" value="${day}" max="${limit}" required></label>
+      ${word ? tiles(word) : ''}</div>
+      <div data-past-word-entry>${day && !word ? wordFields(id) : ''}</div>` : wordFields(id, word)}
     <p class="form-error" id="${id}-error" role="alert" hidden></p>
   </form>`;
 }
@@ -977,7 +979,7 @@ function wordForm(id, day, word, limit) {
 function adminView() {
   const day = state.clock.day;
   const previous = dateShift(day, -1);
-  const oldDay = pastWordDay && pastWordDay <= previous ? pastWordDay : previous;
+  const oldDay = pastWordDay !== null && pastWordDay <= previous ? pastWordDay : previous;
   return `<header class="page-head">
     <div class="context-line">${icon('settings')} Acceso del propietario</div>
     <h1>Administración</h1>
@@ -1222,6 +1224,21 @@ document.addEventListener('click', async (event) => {
   }
 });
 
+function updatePastWord(input) {
+  const form = input.form;
+  const day = validDay(input.value) && input.value <= input.max ? input.value : '';
+  if (day === form.dataset.day) return;
+
+  pastWordDay = day;
+  form.dataset.day = day;
+  const row = input.closest('.past-word-row');
+  row.querySelector('.tiles')?.remove();
+  const word = day ? readWord(state, day) : null;
+  if (word) row.insertAdjacentHTML('beforeend', tiles(word));
+  form.querySelector('[data-past-word-entry]').innerHTML = day && !word ? wordFields(form.id) : '';
+  form.querySelector('.form-error').hidden = true;
+}
+
 main.addEventListener('change', (event) => {
   if (event.target.hasAttribute('data-word-order')) {
     wordOrder = event.target.value;
@@ -1229,9 +1246,8 @@ main.addEventListener('change', (event) => {
   } else if (event.target.name === 'historyPlayer' && playerAccess) {
     const player = playerAccess.history.find(({ id }) => id === Number(event.target.value));
     event.target.form.elements.email.value = playerAccess.players[player?.playerId]?.email ?? '';
-  } else if (event.target.name === 'wordDay' && validDay(event.target.value) && event.target.value < state.clock.day) {
-    pastWordDay = event.target.value;
-    render({ focus: '#past-word-form [name="wordDay"]' });
+  } else if (event.target.name === 'wordDay') {
+    updatePastWord(event.target);
   } else if (event.target.id === 'filter-group') {
     filterGroup = event.target.value === 'history' ? 'history' : Number(event.target.value);
     render({ focus: '#filter-group' });
@@ -1274,7 +1290,9 @@ main.addEventListener('beforeinput', (event) => {
 });
 
 main.addEventListener('input', (event) => {
-  if (event.target.name === 'letter' && event.target.value && !event.isComposing) {
+  if (event.target.name === 'wordDay') {
+    updatePastWord(event.target);
+  } else if (event.target.name === 'letter' && event.target.value && !event.isComposing) {
     fillLetters(event.target, event.target.value);
   }
 });
@@ -1408,16 +1426,16 @@ async function saveEnteredWord(button) {
   const form = button.form;
   if (working || !(current === 'admin' || (current === 'hoy' && form.id === 'today-word-form'))) return;
   if (!form.reportValidity()) return;
+  const day = form.elements.wordDay?.value ?? form.dataset.day;
   working = true;
   button.disabled = true;
   try {
-    const day = form.elements.wordDay?.value ?? form.dataset.day;
     const raw = [...form.querySelectorAll('input[name="letter"]')].map((field) => field.value).join('');
     replaceSnapshot(await queryLeague(supabase, 'save_word', { p_day: day, p_word: raw }));
     render();
     if (day >= state.clock.day) message('Palabra guardada. Se publicará al comenzar la próxima jornada.');
   } catch (error) {
-    issue(form, error);
+    if (form.dataset.day === day) issue(form, error);
   } finally {
     working = false;
     button.disabled = false;
