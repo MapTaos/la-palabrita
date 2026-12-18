@@ -719,7 +719,7 @@ function chartMarker({ id, group, x, y, month, day, value, color = playerColor(i
   return `<g class="chart-marker" role="button" tabindex="0" data-point-player="${id}" data-${day ? 'day' : 'month'}="${date}" data-value="${value}"
     aria-label="${escape(nameOf(id))} · ${date} · ${value}" aria-pressed="false">
     <circle class="chart-hit" cx="${x}" cy="${y}" r="${day ? 5 : 10}"/>
-    <circle class="chart-point" data-group="${group}" cx="${x}" cy="${y}" r="${day ? 3 : 4.3}" style="stroke:${color};stroke-width:1.4"/>
+    <circle class="chart-point" data-group="${group}" cx="${x}" cy="${y}" r="${day ? 2 : 4.3}" style="stroke:${color};stroke-width:${day ? 1 : 1.4}"/>
   </g>`;
 }
 
@@ -817,6 +817,15 @@ function dailyChart(days, series, group, size) {
   const bottom = height - 31;
   const x = (index) => left + 6 + index * (width - left - right - 12) / (days.length - 1);
   const y = (position) => top + 8 + (position - 1) * (bottom - top - 16) / Math.max(1, size - 1);
+  const promoted = group > 1 ? Math.min(3, size) : 0;
+  const relegated = group < GROUP_SIZES.length ? Math.min(3, size - promoted) : 0;
+  const zones = [
+    { type: 'up', label: 'Ascenso', first: 1, last: promoted },
+    { type: 'stay', label: 'Permanencia', first: promoted + 1, last: size - relegated },
+    { type: 'down', label: 'Descenso', first: size - relegated + 1, last: size }
+  ].filter(({ first, last }) => first <= last);
+  const boundary = (rank) => rank === 0 ? top : rank === size ? bottom : (y(rank) + y(rank + 1)) / 2;
+  const plotWidth = width - left - right;
   const traces = series.map(({ id, points, color }) => {
     const segments = points.map((point, index) => {
       const previous = points[index - 1];
@@ -835,9 +844,19 @@ function dailyChart(days, series, group, size) {
   }).join('');
   const currentIndex = days.indexOf(state.clock.day);
   return `<div class="daily-evolution-fit">
+    <div class="daily-zone-key" role="group" aria-label="Zonas de la clasificación">
+      ${zones.map(({ type, label }) => `<span data-month-zone="${type}">${label}</span>`).join('')}
+    </div>
     <svg class="chart daily-evolution-chart" viewBox="0 0 ${width} ${height}" role="group"
       aria-label="Evolución diaria del puesto dentro del Grupo ${group}" data-group="${group}">
-      <rect class="chart-band" x="${left}" y="${top}" width="${width - left - right}" height="${bottom - top}" rx="5"/>
+      <defs><clipPath id="daily-evolution-plot">
+        <rect x="${left}" y="${top}" width="${plotWidth}" height="${bottom - top}" rx="5"/>
+      </clipPath></defs>
+      <g clip-path="url(#daily-evolution-plot)" aria-hidden="true">
+        ${zones.map(({ type, first, last }) => `<rect class="chart-zone" data-month-zone="${type}" x="${left}"
+          y="${boundary(first - 1)}" width="${plotWidth}" height="${boundary(last) - boundary(first - 1)}"/>`).join('')}
+      </g>
+      <rect class="daily-chart-outline" x="${left}" y="${top}" width="${plotWidth}" height="${bottom - top}" rx="5"/>
       ${Array.from({ length: size }, (_, index) => index + 1)
         .filter((position) => size <= 10 || position === 1 || position === size || position % Math.ceil(size / 9) === 0)
         .map((position) => `<line class="archive-gridline" x1="${left}" y1="${y(position)}" x2="${width - right}" y2="${y(position)}"/>
