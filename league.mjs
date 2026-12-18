@@ -194,13 +194,12 @@ function rankGroup(state, ids, month, closedThrough, openDay, preview, through) 
     return { ...row, average: projected?.average ?? null, previewOrder: projected?.order, counted };
   });
   const byName = (a, b) => collator.compare(playerById(state, a.id).name, playerById(state, b.id).name);
-  if (rows.some((row) => row.incompleteSummary)) {
-    return rows.sort(byName).map((row) => ({ ...row, position: null }));
-  }
-  rows.sort((a, b) => compare(a, b) || byName(a, b));
+  const incompleteGroup = rows.some(({ incompleteSummary }) => incompleteSummary);
+  rows.sort((a, b) => Number(a.incompleteSummary) - Number(b.incompleteSummary)
+    || (a.incompleteSummary ? 0 : compare(a, b)) || byName(a, b));
   let position = 0;
   return rows.map((row, index) => {
-    if (!row.counted) return { ...row, position: null };
+    if (incompleteGroup || !row.counted) return { ...row, position: null };
     if (index === 0 || compare(rows[index - 1], row) !== 0) position = index + 1;
     return { ...row, position };
   });
