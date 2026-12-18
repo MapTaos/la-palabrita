@@ -3,7 +3,7 @@ import {
   firstMonth, firstMonthlyRecord, galiciaDay, gameNumber, isSummarizedDay, leagueMonth, monthEnd, monthLabel,
   monthShift, monthlyRecord, openRound, parseResult, playerById, publishedWords, readResult, readWord, rosterPlayers,
   validDay, wordStatistics
-} from './league.mjs?v=20261218-2';
+} from './league.mjs?v=20261218-3';
 import { connectSupabase, inviteLeaguePlayer, queryHistory, queryLeague } from './supabase.mjs?v=20261211-4';
 import { createCommunity } from './community.mjs?v=20261215-4';
 
@@ -334,8 +334,11 @@ function tableRows(rows, group, { day, previous, zones, showScores }) {
         '<td>' + zoneBadge(marker?.zone, marker?.medal) + '</td>';
     }
     const zone = marker?.zone ? ' data-month-zone="' + marker.zone + '"' : '';
-    const dailyBadge = daily ? (marker?.zone ? zoneBadge(marker.zone, marker.medal) : '<span aria-hidden="true"></span>') : '';
-    return `<tr class="${mine ? 'is-self' : ''}"${zone}><td class="pos">${daily ? `<span class="daily-position"><span>${row.overallPosition ?? '—'}</span>${dailyBadge}</span>` : row.overallPosition ?? '—'}</td><td>${playerLink(player)}</td>${specificCells}</tr>`;
+    const position = row.overallPosition ?? '—';
+    const provisional = row.overallProvisionalPosition;
+    const dailyBadge = daily && (provisional != null ? '<span class="muted" title="Puesto provisional">*</span>'
+      : marker?.zone ? zoneBadge(marker.zone, marker.medal) : '<span aria-hidden="true"></span>');
+    return `<tr class="${mine ? 'is-self' : ''}"${zone}><td class="pos">${daily ? `<span class="daily-position"><span>${provisional ?? position}</span>${dailyBadge}</span>` : position}</td><td>${playerLink(player)}</td>${specificCells}</tr>`;
   }).join('');
 }
 
@@ -447,7 +450,7 @@ function todayView() {
         <time datetime="${day}">${dateDisplay(day)}</time>
       </header>
       ${hasSummary ? '<p class="daily-summary-note muted">Resumen · Incluido en el resumen mensual.</p>' : ''}
-      ${partialRanking ? '<p class="daily-summary-note muted">Las medias disponibles se ordenan de menor a mayor. En los grupos con algún resumen sin desglose diario, el puesto se muestra cuando hay datos suficientes para todos.</p>' : ''}
+      ${partialRanking ? '<p class="daily-summary-note muted">El asterisco (*) indica un puesto provisional calculado entre quienes tienen media para esa fecha.</p>' : ''}
       <p class="today-participation"><span role="img" aria-label="${participationLabel}" title="${participationLabel}">
         <span aria-hidden="true">👥</span> ${participation}</span></p>
       ${hasStandings ? standings(data, { day, previous, zones, showScores: see }) : '<p class="panel empty">No hay clasificación diaria para esta fecha.</p>'}

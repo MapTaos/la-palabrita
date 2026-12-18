@@ -199,9 +199,9 @@ function rankGroup(state, ids, month, closedThrough, openDay, preview, through) 
     || (a.incompleteSummary ? 0 : compare(a, b)) || byName(a, b));
   let position = 0;
   return rows.map((row, index) => {
-    if (incompleteGroup || !row.counted) return { ...row, position: null };
+    if (row.incompleteSummary || !row.counted) return { ...row, position: null };
     if (index === 0 || compare(rows[index - 1], row) !== 0) position = index + 1;
-    return { ...row, position };
+    return incompleteGroup ? { ...row, position: null, provisionalPosition: position } : { ...row, position };
   });
 }
 
@@ -212,7 +212,8 @@ function rankLeague(state, groups, month, closedThrough, openDay, preview = null
     earlierGroupSize += ids.length;
     return rankGroup(state, ids, month, closedThrough, openDay, preview, through).map((row) => ({
       ...row,
-      overallPosition: row.position === null ? null : offset + row.position
+      overallPosition: row.position === null ? null : offset + row.position,
+      overallProvisionalPosition: row.provisionalPosition == null ? null : offset + row.provisionalPosition
     }));
   });
 }
