@@ -57,7 +57,7 @@ let state = null;
 let current = route();
 let selectedDay = galiciaDay();
 let selectedMonth = selectedDay.slice(0, 7);
-let medalMonth = monthShift(selectedMonth, -1);
+let medalMonth = selectedMonth;
 let evolutionEnd = selectedMonth;
 let evolutionRange = '6';
 let selectedPlayers = new Set();
@@ -216,7 +216,7 @@ function calendarControls(kind, previousDisabled, nextDisabled, source = 'header
     : kind === 'daily-evolution' ? 'meses de evolución diaria' : 'meses';
   return `<div class="calendar-controls${compact ? ' compact-period-controls' : ''}" role="group" aria-label="Navegación por ${label}" data-period-source="${source}">
     <button class="${arrowClass}" type="button" data-period="${kind}" data-step="-1" aria-label="${kind === 'day' ? 'Día anterior' : 'Mes anterior'}" ${previousDisabled ? 'disabled' : ''}>${compact ? '<span aria-hidden="true">◀</span> Anterior' : icon('left')}</button>
-    <button class="button" type="button" data-period="${kind}" data-step="0">${kind === 'day' ? 'Hoy' : kind === 'medal' ? 'Último' : 'Actual'}</button>
+    <button class="button" type="button" data-period="${kind}" data-step="0">${kind === 'day' ? 'Hoy' : 'Actual'}</button>
     <button class="${arrowClass}" type="button" data-period="${kind}" data-step="1" aria-label="${kind === 'day' ? 'Día siguiente' : 'Mes siguiente'}" ${nextDisabled ? 'disabled' : ''}>${compact ? 'Siguiente <span aria-hidden="true">▶</span>' : icon('right')}</button>
   </div>`;
 }
@@ -414,6 +414,12 @@ function firstDailyDate() {
   return Object.keys(state.words).reduce((first, day) => day < first ? day : first, firstMonth(state) + '-01');
 }
 
+function roundParticipation(id, day) {
+  if (readResult(state, id, day) || (day === state.clock.day && state.dailyPreview?.[id]?.hasPlayed)) return 'played';
+  if (!isSummarizedDay(state, id, day)) return 'pending';
+  return state.monthlySummaries[day.slice(0, 7)][id].absences === 0 ? 'played' : 'summarized';
+}
+
 function todayView() {
   const day = selectedDay;
   const month = day.slice(0, 7);
@@ -430,11 +436,7 @@ function todayView() {
     : null;
   const personal = personalResult(attempt, ownPosition, group, today ? null : readWord(state, day), isSummarizedDay(state, state.player, day));
   const rows = data?.ranked.flat() ?? [];
-  const played = rows.filter(({ id }) => {
-    const summary = state.monthlySummaries?.[month]?.[id];
-    return readResult(state, id, day) || (today && state.dailyPreview?.[id]?.hasPlayed) ||
-      (summary?.absences === 0 && summary.through >= day);
-  }).length;
+  const played = rows.filter(({ id }) => roundParticipation(id, day) === 'played').length;
   const participation = rows.length ? `${played}/${rows.length}` : '—/—';
   const participationLabel = rows.length
     ? `${played} de ${rows.length} inscritos con partida confirmada el ${dateDisplay(day)}`
@@ -569,6 +571,8 @@ function monthView() {
 }
 
 function helpView() {
+  const sum = '<munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mn>7</mn></munderover>';
+  const count = '<msub><mi>N</mi><mi>i</mi></msub>';
   return `<header class="page-head"><h1>Información de LaPalabrita</h1></header>
     <section class="panel card help-section" aria-labelledby="help-daily"><h2 id="help-daily">Jornada diaria</h2>
       <p>La clasificación de Hoy se actualiza con las partidas registradas. Guarda tu resultado de hoy para ver el resultado del día y las estadísticas del mes en curso de los demás jugadores. La jornada empieza a las 06:00 y termina a las 05:59 del día siguiente, hora de Galicia. La palabra se muestra cuando comienza la jornada siguiente.</p>
@@ -579,11 +583,27 @@ function helpView() {
       <p>Si pulsas <strong>Borrar conversación</strong> y confirmas, se eliminan definitivamente todos los mensajes para ambos, incluidos los anteriores a los cinco que se muestran. El administrador también puede borrarlos.</p>
     </section>
     <section class="section panel card help-section" aria-labelledby="help-scoring"><h2 id="help-scoring">Cómo se calcula la clasificación</h2>
-      <p>La media es la suma de los intentos dividida entre las partidas jugadas más las faltas. Cada acierto cuenta por sus intentos, de 1 a 6. Un X/6 y una falta valen 7. El X/6 cuenta como partida jugada y la falta se cuenta al cerrar el día, desde el día 1 del mes.</p>
+      <math display="block" class="scoring-formula" aria-label="Media ponderada. Suma del valor de cada categoría por su frecuencia, dividida entre la suma de las frecuencias.">
+        <mtext>Media</mtext><mo>=</mo><mfrac>
+          <mrow>${sum}<mrow><mo>(</mo><mi>i</mi><mo>×</mo>${count}<mo>)</mo></mrow></mrow>
+          <mrow>${sum}${count}</mrow>
+        </mfrac>
+      </math>
+      <p><i>N<sub>i</sub></i> es el número de resultados de la categoría <i>i</i>. Las categorías 1 a 6 corresponden a los intentos. <i>N<sub>7</sub></i> suma los X/6 y las faltas. El X/6 cuenta como una partida jugada. La falta se cuenta al cerrar el día, desde el día 1 del mes.</p>
       <div class="calculation-example">
         <strong>Ejemplo por frecuencias</strong>
         <p>1/6 = 0 · 2/6 = 1 · 3/6 = 2 · 4/6 = 1 · 5/6 = 1 · 6/6 = 1 · X/6 = 1 · Faltas = 1</p>
-        <p>(1 × 0 + 2 × 1 + 3 × 2 + 4 × 1 + 5 × 1 + 6 × 1 + 7 × (1 + 1)) ÷ (7 partidas + 1 falta) = 37/8 = 4,625 ≈ <strong>4,63</strong>.</p>
+        <div class="scoring-example-math">
+          <math aria-label="Suma ponderada dividida entre siete partidas y una falta">
+            <mfrac><mtable>
+              <mtr><mtd><mtext>1 × 0 + 2 × 1 + 3 × 2 + 4 × 1</mtext></mtd></mtr>
+              <mtr><mtd><mtext>+ 5 × 1 + 6 × 1 + 7 × (1 + 1)</mtext></mtd></mtr>
+            </mtable><mtext>7 partidas + 1 falta</mtext></mfrac>
+          </math>
+          <math aria-label="Igual a treinta y siete octavos, igual a 4,625, que se muestra como 4,63">
+            <mo>=</mo><mfrac><mn>37</mn><mn>8</mn></mfrac><mo>=</mo><mn>4,625</mn><mo>≈</mo><mn class="scoring-rounded">4,63</mn>
+          </math>
+        </div>
       </div>
       <p>La clasificación se ordena de menor a mayor media. Si la media coincide, se comparan por orden menos faltas y más resultados de 1/6, 2/6, 3/6, 4/6, 5/6 y 6/6. Si todos esos valores coinciden, los jugadores comparten puesto.</p>
       <p>Ascienden los tres primeros de los grupos 2, 3 y 4. Descienden los tres últimos de los grupos 1, 2 y 3. Si queda una vacante, asciende el siguiente mejor del grupo inferior.</p>
@@ -657,14 +677,16 @@ function wordsView() {
 }
 
 
-function medalPodium(medals) {
+function medalPodium(medals, showScores = true) {
   const byPlace = new Map(medals.map((row, index) => [row.medalIndex ?? index, row]));
   return `<div class="medal-podium">${[1, 0, 2].map((index) => {
     const row = byPlace.get(index);
     return `<div class="podium-place" data-place="${index + 1}">
       <div class="podium-winner">
         <span class="podium-medal" role="img" aria-label="${MEDALS[index]}">${medalSymbols[index]}</span>
-        ${row ? playerLink(row.id) + '<span class="podium-average">' + averageLabel(row.average) + '</span>' : '<span aria-label="Sin medalla registrada">—</span>'}
+        ${row ? playerLink(row.id) + '<span class="podium-average">' +
+          (showScores || row.id === state.player ? averageLabel(row.average) : lockedScore('Media oculta')) +
+          '</span>' : '<span aria-label="Sin medalla registrada">—</span>'}
       </div>
       <div class="podium-step" aria-label="Puesto ${index + 1}">${index + 1}º</div>
     </div>`;
@@ -672,35 +694,47 @@ function medalPodium(medals) {
 }
 
 function medalView() {
-  const lastClosed = monthShift(state.clock.day.slice(0, 7), -1);
-  const available = lastClosed >= firstMonthlyRecord(state);
-  const data = available ? monthlyRecord(state, medalMonth) : null;
+  const day = state.clock.day;
+  const now = day.slice(0, 7);
+  const currentMonth = medalMonth === now;
+  const live = leagueMonth(state, now, day, state.player, { livePreview: true });
+  const provisional = live.ranked[0].filter(({ id, played }) => played > 0 || state.dailyPreview?.[id]?.hasPlayed)
+    .slice(0, 3);
+  const provisionalPlaces = new Map(provisional.map(({ id }, index) => [id, index]));
+  const data = currentMonth ? { medals: provisional } : monthlyRecord(state, medalMonth);
   const totals = new Map();
-  if (available) {
-    for (let month = firstMonthlyRecord(state); month <= lastClosed; month = monthShift(month, 1)) {
-      monthlyRecord(state, month).medals.forEach(({ id, medalIndex }, index) => {
-        if (!totals.has(id)) totals.set(id, [0, 0, 0]);
-        totals.get(id)[medalIndex ?? index]++;
-      });
-    }
+  const first = firstMonthlyRecord(state);
+  for (let month = first; month < now; month = monthShift(month, 1)) {
+    monthlyRecord(state, month).medals.forEach(({ id, medalIndex }, index) => {
+      if (!totals.has(id)) totals.set(id, [0, 0, 0]);
+      totals.get(id)[medalIndex ?? index]++;
+    });
   }
+  for (const id of provisionalPlaces.keys()) {
+    if (!totals.has(id)) totals.set(id, [0, 0, 0]);
+  }
+  const plusOne = '<sup class="medal-provisional" aria-label="Una medalla provisional">+1</sup>';
   const compareMedals = (a, b) => b[0] - a[0] || b[1] - a[1] || b[2] - a[2];
-  const sorted = [...totals].sort(([aId, a], [bId, b]) =>
-    compareMedals(a, b) || nameOf(aId).localeCompare(nameOf(bId), 'es'));
+  const sorted = [...totals].map(([id, counts]) => {
+    const medal = provisionalPlaces.get(id);
+    return { id, counts, medal, projected: counts.map((count, index) => count + Number(index === medal)) };
+  }).sort((a, b) => compareMedals(a.projected, b.projected) || nameOf(a.id).localeCompare(nameOf(b.id), 'es'));
   let position = 0;
-  const ranking = sorted.map(([id, counts], index) => {
-    if (!index || compareMedals(counts, sorted[index - 1][1])) position = index + 1;
-    return { id, counts, position };
+  const ranking = sorted.map((row, index) => {
+    if (!index || compareMedals(row.projected, sorted[index - 1].projected)) position = index + 1;
+    return { ...row, position };
   });
-  return `${available ? periodHeader(capitalize(monthLabel(medalMonth)), 'medal', medalMonth === firstMonthlyRecord(state), medalMonth === lastClosed) : ''}
+  return `${periodHeader(capitalize(monthLabel(medalMonth)), 'medal', medalMonth === first, currentMonth)}
     <section class="medal-overview" aria-label="Podio mensual">
-      ${data?.archived && data.medals.length < 3 ? '<p class="notice">El archivo no recoge todos los puestos del podio de este mes.</p>' : ''}
-      ${data ? medalPodium(data.medals) : '<p class="panel empty">Todavía no hay meses cerrados.</p>'}
+      ${currentMonth ? '<p class="medal-status muted">Podio provisional</p>' : ''}
+      ${data.archived && data.medals.length < 3 ? '<p class="notice">El archivo no recoge todos los puestos del podio de este mes.</p>' : ''}
+      ${medalPodium(data.medals, !currentMonth || canSeeRound(state, day))}
     </section>
     ${ranking.length ? `<section class="section" aria-labelledby="medal-ranking">
       <div class="section-head"><h2 id="medal-ranking">Medallero histórico</h2></div>
       <div class="panel table-scroll"><table class="compact-table medal-table"><thead><tr><th scope="col" aria-label="Posición"></th><th scope="col" aria-label="Jugador"></th>${medalSymbols.map((symbol, index) => `<th scope="col" aria-label="${MEDALS[index]}" title="${MEDALS[index]}"><span aria-hidden="true">${symbol}</span></th>`).join('')}<th scope="col">Total</th></tr></thead>
-      <tbody>${ranking.map(({ id, counts, position }) => `<tr><td>${position}</td><td>${playerLink(id)}</td>${counts.map((count) => '<td>' + count + '</td>').join('')}<td class="medal-total">${counts.reduce((sum, count) => sum + count, 0)}</td></tr>`).join('')}</tbody></table></div>
+      <tbody>${ranking.map(({ id, counts, medal, position }) => `<tr><td>${position}</td><td>${playerLink(id)}</td>${counts.map((count, index) =>
+        '<td>' + count + (index === medal ? plusOne : '') + '</td>').join('')}<td class="medal-total">${counts.reduce((sum, count) => sum + count, 0)}${medal == null ? '' : plusOne}</td></tr>`).join('')}</tbody></table></div>
     </section>` : ''}`;
 }
 
@@ -714,12 +748,12 @@ function shortMonthLabel(month) {
   return short + ' ' + month.slice(2, 4);
 }
 
-function chartMarker({ id, group, x, y, month, day, value, color = playerColor(id) }) {
+function chartMarker({ id, group, x, y, month, day, value, color = playerColor(id), hitRadius = 5 }) {
   const date = day ? dateDisplay(day) : month;
   return `<g class="chart-marker" role="button" tabindex="0" data-point-player="${id}" data-${day ? 'day' : 'month'}="${date}" data-value="${value}"
     aria-label="${escape(nameOf(id))} · ${date} · ${value}" aria-pressed="false">
-    <circle class="chart-hit" cx="${x}" cy="${y}" r="${day ? 5 : 10}"/>
-    <circle class="chart-point" data-group="${group}" cx="${x}" cy="${y}" r="${day ? 2 : 4.3}" style="stroke:${color};stroke-width:${day ? 1 : 1.4}"/>
+    <circle class="chart-hit" cx="${x}" cy="${y}" r="${hitRadius}"/>
+    <circle class="chart-point" data-group="${group}" cx="${x}" cy="${y}" r="2" style="stroke:${color};stroke-width:1"/>
   </g>`;
 }
 
@@ -734,18 +768,21 @@ function chartPlayerButton(id, selected, filter, color = playerColor(id)) {
 
 function chartView(months, series, now, groupSizes, overallMax) {
   if (!series.length) return '<p class="empty">Selecciona al menos un jugador para ver su evolución.</p>';
-  const height = 345;
-  const left = 33;
-  const right = 18;
+  const width = Math.max(390, Math.round(main.clientWidth * 390 / 650));
+  const height = 318;
+  const left = 39;
+  const right = 12;
   const top = 14;
   const bottom = 45;
-  const monthGap = 24;
-  const monthSpan = Math.max(0, months.length - 1) * monthGap;
-  const width = Math.max(215, left + monthSpan + right + 32);
-  const firstPoint = (left + width - right - monthSpan) / 2;
+  const plotWidth = width - left - right;
   const axisLabelY = height - bottom + 10;
   const laneHeight = (height - top - bottom) / groupSizes.length;
-  const x = (index) => firstPoint + index * monthGap;
+  const x = (index) => months.length === 1 ? left + plotWidth / 2
+    : left + 6 + index * (plotWidth - 12) / (months.length - 1);
+  const hitRadius = Math.min(10, (plotWidth - 12) / (2 * Math.max(1, months.length - 1)));
+  const labelCount = Math.min(months.length, Math.max(12, Math.floor(width / 30)));
+  const labelIndices = Array.from({ length: labelCount }, (_, index) =>
+    labelCount === 1 ? 0 : Math.round(index * (months.length - 1) / (labelCount - 1)));
   const y = ({ group, position, overallPosition }) => overallMax
     ? top + 8 + (overallPosition - 1) * (height - top - bottom - 16) / (overallMax - 1)
     : top + (group - 1) * laneHeight + 17 + (position - 1) * (laneHeight - 34) / (groupSizes[group - 1] - 1);
@@ -759,12 +796,12 @@ function chartView(months, series, now, groupSizes, overallMax) {
       if (!point) return '';
       const month = capitalize(monthLabel(months[index]));
       const value = point.overallPosition + 'º/G' + point.group;
-      return chartMarker({ id, group: point.group, x: x(index), y: y(point), month, value });
+      return chartMarker({ id, group: point.group, x: x(index), y: y(point), month, value, hitRadius });
     }).join('');
     return segments + markers;
   }).join('');
-  return `<div class="chart-shell" tabindex="0" aria-label="Desplazar gráfica de grupos">
-    <svg class="chart" style="width:${width}px" viewBox="0 0 ${width} ${height}" role="group" aria-label="${overallMax ? 'Evolución del puesto general por mes.' : 'Evolución de G1 a G4. El eje indica el puesto dentro de cada grupo.'}">
+  return `<div class="monthly-evolution-fit">
+    <svg class="chart monthly-evolution-chart" viewBox="0 0 ${width} ${height}" role="group" aria-label="${overallMax ? 'Evolución del puesto general por mes.' : 'Evolución de G1 a G4. El eje indica el puesto dentro de cada grupo.'}">
       ${overallMax ? ticks.map((rank) => {
         const line = y({ overallPosition: rank });
         return `<line class="archive-gridline" x1="${left}" y1="${line}" x2="${width - right}" y2="${line}"/>
@@ -781,8 +818,8 @@ function chartView(months, series, now, groupSizes, overallMax) {
       }).join('')}
       ${currentIndex < 0 ? '' : `<line class="provisional" x1="${x(currentIndex)}" y1="${top}" x2="${x(currentIndex)}" y2="${height - bottom}"/>`}
       ${traces}
-      ${months.map((month, index) => `<text class="chart-month" x="${x(index)}" y="${axisLabelY}" text-anchor="end"
-        transform="rotate(-55 ${x(index)} ${axisLabelY})">${shortMonthLabel(month)}</text>`).join('')}
+      ${labelIndices.map((index) => `<text class="chart-month" x="${x(index)}" y="${axisLabelY}" text-anchor="end"
+        transform="rotate(-55 ${x(index)} ${axisLabelY})">${shortMonthLabel(months[index])}</text>`).join('')}
     </svg></div>
     ${chartDetails(series)}`;
 }
@@ -992,8 +1029,7 @@ function evolutionView() {
   const allSelected = group.length > 0 && group.every((id) => selectedPlayers.has(id));
   const filterIds = [...new Set([...group, ...selectedPlayers])];
   return `<header class="page-head head-split">
-    <div><div class="context-line">${icon('chart')} Hasta ${monthLabel(evolutionEnd)}</div>
-    <h1>Evolución</h1><p>El grupo y el puesto que ocupó cada jugador mes a mes. El mes en curso es provisional.</p></div>
+    <div><h1>Evolución</h1><p>El grupo y el puesto que ocupó cada jugador mes a mes. El mes en curso es provisional.</p></div>
     <div class="head-aside">${calendarControls('evolution', evolutionEnd === first, evolutionEnd === now)}</div></header>
     <section class="panel card" aria-labelledby="evolution-players" data-evolution-chart>
       <div class="chart-options"><h2 id="evolution-players">Puestos por mes</h2>
@@ -1129,6 +1165,9 @@ function adminView() {
   const day = state.clock.day;
   const previous = dateShift(day, -1);
   const oldDay = pastWordDay !== null && pastWordDay <= previous ? pastWordDay : previous;
+  const active = leagueMonth(state, day.slice(0, 7)).groups.flat();
+  const pending = active.filter((id) => roundParticipation(id, day) === 'pending')
+    .sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'es'));
   return `<header class="page-head">
     <div class="context-line">${icon('settings')} Acceso del propietario</div>
     <h1>Administración</h1>
@@ -1145,6 +1184,12 @@ function adminView() {
         ${wordForm('past-word-form', oldDay, readWord(state, oldDay), previous)}
       </section>
     </div>
+    <section class="section panel card" aria-labelledby="pending-results-title">
+      <div class="chart-options"><h2 id="pending-results-title">Faltan por jugar hoy</h2>
+        <span class="pill" aria-label="${pending.length} de ${active.length} inscritos">${pending.length}/${active.length}</span></div>
+      ${pending.length ? `<ul class="pending-results-list">${pending.map((id) => `<li>${playerName(id)}</li>`).join('')}</ul>`
+        : '<p class="muted">Ningún jugador pendiente de registrar el resultado.</p>'}
+    </section>
     ${adminRoster()}`;
 }
 
@@ -1173,13 +1218,12 @@ function restoreNavigation(entry, top = true) {
   if (saved?.view === current) {
     const today = state.clock.day;
     const month = today.slice(0, 7);
-    const lastClosed = monthShift(month, -1);
     const first = firstMonthlyRecord(state);
     const boundedMonth = (value, latest, earliest = first) =>
       validDay(value + '-01') && value >= earliest && value <= latest ? value : latest;
     selectedDay = validDay(saved.selectedDay) && saved.selectedDay >= firstDailyDate() && saved.selectedDay <= today ? saved.selectedDay : today;
     selectedMonth = boundedMonth(saved.selectedMonth, month);
-    medalMonth = boundedMonth(saved.medalMonth, lastClosed);
+    medalMonth = boundedMonth(saved.medalMonth, month);
     evolutionEnd = boundedMonth(saved.evolutionEnd, month);
     evolutionRange = ['6', '12', 'all'].includes(saved.evolutionRange) ? saved.evolutionRange : '6';
     selectedPlayers = new Set((saved.selectedPlayers ?? [state.player]).filter((id) => displayedPlayer(id)));
@@ -1189,7 +1233,7 @@ function restoreNavigation(entry, top = true) {
     dailyEvolutionPeers = new Set((saved.dailyEvolutionPeers ?? []).filter((id) => playerById(state, id)));
   }
   render({ top });
-  if (top && current === 'hoy') void refreshSnapshot();
+  if (top && ['hoy', 'medallas', 'admin'].includes(current)) void refreshSnapshot();
   if (current === 'admin' && state.admin) void refreshPlayerAccess();
 }
 
@@ -1219,7 +1263,7 @@ function jump(view, recordSameView = false, previous = navigationSnapshot()) {
     rememberTransition(previous);
   }
   render({ top: true });
-  if (current === 'hoy') void refreshSnapshot();
+  if (['hoy', 'medallas', 'admin'].includes(current)) void refreshSnapshot();
   if (current === 'admin' && state.admin) void refreshPlayerAccess();
 }
 
@@ -1230,7 +1274,7 @@ function adjustPeriod(kind, step, source) {
     kind === 'medal' ? medalMonth : kind === 'evolution' ? evolutionEnd : dailyEvolutionMonth;
   if (kind === 'day') selectedDay = step ? dateShift(selectedDay, step) : state.clock.day;
   if (kind === 'month') selectedMonth = step ? monthShift(selectedMonth, step) : month;
-  if (kind === 'medal') medalMonth = step ? monthShift(medalMonth, step) : monthShift(month, -1);
+  if (kind === 'medal') medalMonth = step ? monthShift(medalMonth, step) : month;
   if (kind === 'evolution') evolutionEnd = step ? monthShift(evolutionEnd, step) : month;
   if (kind === 'daily-evolution') dailyEvolutionMonth = step ? monthShift(dailyEvolutionMonth, step) : month;
   const after = kind === 'day' ? selectedDay : kind === 'month' ? selectedMonth :
@@ -1769,7 +1813,7 @@ function replaceSnapshot(snapshot, archive = state?.archive ?? null) {
   if (changedPlayer || changedDay) {
     selectedDay = state.clock.day;
     selectedMonth = selectedDay.slice(0, 7);
-    medalMonth = monthShift(selectedMonth, -1);
+    medalMonth = selectedMonth;
     evolutionEnd = selectedMonth;
   }
   if (changedPlayer) {
@@ -1946,7 +1990,7 @@ async function submitInvitation(input) {
 }
 
 async function refreshSnapshot() {
-  const editing = () => main.querySelector(':is(#result-form, #paste-notice):not([hidden]), [data-invite-mode]:focus-within, .recovery-dialog[open]');
+  const editing = () => main.querySelector(':is(#result-form, #paste-notice):not([hidden]), :is([data-invite-mode], [data-word-form]):focus-within, .recovery-dialog[open]');
   if (document.hidden || !state || !session || working || editing()) return;
   const previous = state;
   try {

@@ -234,9 +234,11 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .range { display: inline-flex; gap: 3px; border: 1px solid var(--line); padding: 3px; border-radius: 10px; background: #161c16; }
 .range .button { min-height: 32px; padding: 5px 11px; background: transparent; color: var(--muted); white-space: nowrap; }
 .range .button[aria-pressed="true"] { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); }
-.chart-shell { margin: 13px 0 0 -6px; overflow: auto; }
+.monthly-evolution-fit { margin: 13px -8px 0; }
 .chart { display: block; max-width: none; height: auto; overflow: visible; }
 .chart text { font-family: var(--font); font-size: 10px; fill: var(--muted); }
+.monthly-evolution-chart { width: 100%; max-height: 530px; }
+.monthly-evolution-chart .chart-month { font-size: 11px; }
 .daily-evolution-fit { max-width: 650px; margin: 13px auto 0; }
 .daily-evolution-chart { width: 100%; }
 .daily-evolution-chart text { font-size: 12px; }
@@ -335,6 +337,9 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .daily-position > span:first-child { text-align: right; }
 .daily-table .result-cell { padding-block: 1px; }
 .calculation-example { margin-top: 8px; padding: 10px 12px; border-inline-start: 3px solid var(--g1-line); border-radius: 6px; background: var(--surface-raised); color: var(--text); }
+.scoring-formula { margin-block: 12px; font-size: 1.25rem; }
+.scoring-example-math { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 12px; margin-top: 9px; font-size: 1rem; }
+.scoring-rounded { font-weight: 750; }
 .table-panel-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 16px 20px; }
 .table-panel-heading.history-heading { display: grid; grid-template-columns: minmax(0, 1fr); justify-content: stretch; gap: 8px; }
 .table-panel-heading p { font-size: .875rem; margin-top: 5px; }
@@ -630,6 +635,9 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .podium-average { color: var(--muted); font-size: .75rem; font-variant-numeric: tabular-nums; }
 .podium-step { display: grid; place-items: center; height: var(--step-height); border: 1px solid var(--medal-line); border-radius: 8px 8px 4px 4px; background: var(--medal-fill); color: var(--medal-ink); font-size: 1.15rem; font-weight: 750; }
 .medal-overview .section-head { margin-bottom: 4px; }
+.medal-status { text-align: center; font-size: .85rem; }
+.medal-provisional { margin-inline-start: 3px; color: var(--session-name); font-size: .72em; font-weight: 720; white-space: nowrap; }
+.pending-results-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 4px 18px; margin: 8px 0 0; padding-inline-start: 1.2em; }
 .medal-table { table-layout: fixed; }
 .medal-table :is(th, td):first-child { width: 34px; }
 .medal-table :is(th, td):nth-child(n + 3) { width: clamp(38px, 13vw, 92px); padding-inline: 3px; text-align: center; }
