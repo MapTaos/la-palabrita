@@ -65,6 +65,7 @@ let filterGroup = null;
 let dailyEvolutionMonth = selectedMonth;
 let dailyEvolutionPlayer = null;
 let dailyEvolutionPeers = new Set();
+let dailyEvolutionMetric = 'position';
 const dailyEvolutionCache = new WeakMap();
 const accordions = new Map();
 const pastedResults = new WeakMap();
@@ -844,8 +845,10 @@ function dailyEvolutionData(month) {
   return data;
 }
 
-function dailyChart(days, series, group, size) {
-  if (!series.length) return '<p class="empty">No hay puestos diarios disponibles para esta selección.</p>';
+function dailyChart(days, series, group, size, scoring) {
+  if (!series.length) return scoring
+    ? '<p class="empty">No hay puntuaciones diarias visibles para esta selección.</p>'
+    : '<p class="empty">No hay puestos diarios disponibles para esta selección.</p>';
   const width = 390;
   const height = 220;
   const left = 32;
@@ -856,7 +859,7 @@ function dailyChart(days, series, group, size) {
   const y = (position) => top + 8 + (position - 1) * (bottom - top - 16) / Math.max(1, size - 1);
   const topPlaces = Math.min(3, size);
   const relegated = group < GROUP_SIZES.length ? Math.min(3, size - topPlaces) : 0;
-  const zones = [
+  const zones = scoring ? [] : [
     { type: group === 1 ? 'medal' : 'up', label: group === 1 ? 'Medallas' : 'Ascenso', first: 1, last: topPlaces },
     { type: 'stay', label: 'Permanencia', first: topPlaces + 1, last: size - relegated },
     { type: 'down', label: 'Descenso', first: size - relegated + 1, last: size }
@@ -867,37 +870,34 @@ function dailyChart(days, series, group, size) {
     const segments = points.map((point, index) => {
       const previous = points[index - 1];
       if (!point || !previous) return '';
-      return `<line x1="${x(index - 1)}" y1="${y(previous.position)}" x2="${x(index)}" y2="${y(point.position)}"
+      return `<line x1="${x(index - 1)}" y1="${y(previous.level)}" x2="${x(index)}" y2="${y(point.level)}"
         style="stroke:${color}" stroke-width="2.3" ${point.provisional || previous.provisional ? 'stroke-dasharray="4 3"' : ''}/>`;
     }).join('');
     const markers = points.map((point, index) => {
       if (!point) return '';
-      const value = point.overallPosition + 'º/G' + group
-        + (point.position === point.overallPosition ? '' : ' · ' + point.position + 'º del grupo')
-        + (point.provisional ? ' · Provisional' : '');
-      return chartMarker({ id, group, x: x(index), y: y(point.position), day: days[index], value, color });
+      return chartMarker({ id, group, x: x(index), y: y(point.level), day: days[index], value: point.value, color });
     }).join('');
     return segments + markers;
   }).join('');
   const currentIndex = days.indexOf(state.clock.day);
   return `<div class="daily-evolution-fit">
-    <div class="daily-zone-key" role="group" aria-label="Zonas de la clasificación">
+    ${zones.length ? `<div class="daily-zone-key" role="group" aria-label="Zonas de la clasificación">
       ${zones.map(({ type, label }) => `<span data-month-zone="${type}">${label}</span>`).join('')}
-    </div>
+    </div>` : ''}
     <svg class="chart daily-evolution-chart" viewBox="0 0 ${width} ${height}" role="group"
-      aria-label="Evolución diaria del puesto dentro del Grupo ${group}" data-group="${group}">
-      <defs><clipPath id="daily-evolution-plot">
+      aria-label="${scoring ? 'Puntuación diaria del' : 'Evolución diaria del puesto dentro del'} Grupo ${group}" data-group="${group}">
+      ${zones.length ? `<defs><clipPath id="daily-evolution-plot">
         <rect x="${left}" y="${top}" width="${plotWidth}" height="${bottom - top}" rx="5"/>
       </clipPath></defs>
       <g clip-path="url(#daily-evolution-plot)" aria-hidden="true">
         ${zones.map(({ type, first, last }) => `<rect class="chart-zone" data-month-zone="${type}" x="${left}"
           y="${boundary(first - 1)}" width="${plotWidth}" height="${boundary(last) - boundary(first - 1)}"/>`).join('')}
-      </g>
+      </g>` : ''}
       <rect class="daily-chart-outline" x="${left}" y="${top}" width="${plotWidth}" height="${bottom - top}" rx="5"/>
       ${Array.from({ length: size }, (_, index) => index + 1)
         .filter((position) => size <= 10 || position === 1 || position === size || position % Math.ceil(size / 9) === 0)
         .map((position) => `<line class="archive-gridline" x1="${left}" y1="${y(position)}" x2="${width - right}" y2="${y(position)}"/>
-          <text x="${left - 5}" y="${y(position) + 4}" text-anchor="end">${position}º</text>`).join('')}
+          <text x="${left - 5}" y="${y(position) + 4}" text-anchor="end">${scoring ? resultColumns[position - 1] : position + 'º'}</text>`).join('')}
       ${currentIndex < 0 ? '' : `<line class="provisional" x1="${x(currentIndex)}" y1="${top}" x2="${x(currentIndex)}" y2="${bottom}"/>`}
       ${traces}
       ${days.map((day, index) => {
@@ -912,6 +912,7 @@ function dailyChart(days, series, group, size) {
 
 function dailyEvolutionView(now) {
   const month = dailyEvolutionMonth;
+  const scoring = dailyEvolutionMetric === 'score';
   const { days, snapshots, groups } = dailyEvolutionData(month);
   const player = dailyEvolutionPlayer ?? state.player;
   const group = groupNumber(groups, player);
@@ -921,23 +922,33 @@ function dailyEvolutionView(now) {
     id,
     color: playerColor(id, selected),
     points: snapshots.map((snapshot, index) => {
+      const day = days[index];
+      if (scoring) {
+        const score = snapshot && canSeeRound(state, day) ? readResult(state, id, day) : null;
+        return score ? { level: resultColumns.indexOf(score) + 1, value: score + '/6' } : null;
+      }
       const row = snapshot?.ranked[group - 1]?.find((entry) => entry.id === id);
       const position = row?.position ?? row?.provisionalPosition;
-      return position == null ? null : {
-        position,
-        overallPosition: row.overallPosition ?? row.overallProvisionalPosition,
-        provisional: row.provisionalPosition != null || days[index] === state.clock.day
-      };
+      if (position == null) return null;
+      const overall = row.overallPosition ?? row.overallProvisionalPosition;
+      const provisional = row.provisionalPosition != null || day === state.clock.day;
+      const value = overall + 'º/G' + group + (position === overall ? '' : ' · ' + position + 'º del grupo')
+        + (provisional ? ' · Provisional' : '');
+      return { level: position, value, provisional };
     })
   })).filter(({ points }) => points.some(Boolean));
   return `<section class="section panel card" aria-labelledby="daily-evolution-title" data-evolution-chart>
     <div class="chart-options">
-      <div><h2 id="daily-evolution-title">Puestos por día</h2>
+      <div><h2 id="daily-evolution-title">${scoring ? 'Puntuación por día' : 'Puestos por día'}</h2>
         <p><time datetime="${month}">${capitalize(monthLabel(month))}</time>${group ? ' · Grupo ' + group : ''}</p>
       </div>
       ${calendarControls('daily-evolution', month === firstMonth(state), month === now, 'daily-evolution')}
     </div>
-    ${dailyChart(days, series, group, peers.length + 1)}
+    <div class="range" role="group" aria-label="Datos de la gráfica diaria">
+      <button class="button" type="button" aria-pressed="${!scoring}" data-daily-metric="position">Puesto</button>
+      <button class="button" type="button" aria-pressed="${scoring}" data-daily-metric="score">Puntuación</button>
+    </div>
+    ${dailyChart(days, series, group, scoring ? resultColumns.length : peers.length + 1, scoring)}
     <div class="chart-player-options">
       <div class="chart-options"><label class="daily-evolution-player" for="daily-evolution-player"><span class="field-label">Jugador de referencia</span>
         <select id="daily-evolution-player" class="field-input">
@@ -1198,7 +1209,7 @@ const views = { hoy: todayView, mes: monthView, evolucion: evolutionView, medall
 function navigationSnapshot() {
   return { view: current, selectedDay, selectedMonth, medalMonth, evolutionEnd,
     evolutionRange, selectedPlayers: [...selectedPlayers], filterGroup,
-    dailyEvolutionMonth, dailyEvolutionPlayer, dailyEvolutionPeers: [...dailyEvolutionPeers] };
+    dailyEvolutionMonth, dailyEvolutionPlayer, dailyEvolutionMetric, dailyEvolutionPeers: [...dailyEvolutionPeers] };
 }
 
 function rememberNavigation(method = 'replaceState', url = location.href) {
@@ -1230,6 +1241,7 @@ function restoreNavigation(entry, top = true) {
     filterGroup = [1, 2, 3, 4, 'history'].includes(saved.filterGroup) ? saved.filterGroup : null;
     dailyEvolutionMonth = boundedMonth(saved.dailyEvolutionMonth, month, firstMonth(state));
     dailyEvolutionPlayer = playerById(state, saved.dailyEvolutionPlayer) ? saved.dailyEvolutionPlayer : null;
+    dailyEvolutionMetric = saved.dailyEvolutionMetric === 'score' ? 'score' : 'position';
     dailyEvolutionPeers = new Set((saved.dailyEvolutionPeers ?? []).filter((id) => playerById(state, id)));
   }
   render({ top });
@@ -1338,7 +1350,7 @@ document.addEventListener('click', async (event) => {
     }
     return;
   }
-  const { period, step, evolve, range, playerFilter, dailyEvolutionPeer, selectGroup, departure } = target.dataset;
+  const { period, step, evolve, range, playerFilter, dailyEvolutionPeer, dailyMetric, selectGroup, departure } = target.dataset;
   if (period) {
     adjustPeriod(period, Number(step), target.closest('.calendar-controls').dataset.periodSource);
   } else if (target.hasAttribute('data-theme-toggle')) {
@@ -1374,6 +1386,9 @@ document.addEventListener('click', async (event) => {
     if (dailyEvolutionPeers.has(dailyEvolutionPeer)) dailyEvolutionPeers.delete(dailyEvolutionPeer);
     else dailyEvolutionPeers.add(dailyEvolutionPeer);
     render({ focus: '[data-daily-evolution-peer="' + dailyEvolutionPeer + '"]' });
+  } else if (dailyMetric) {
+    dailyEvolutionMetric = dailyMetric;
+    render({ focus: '[data-daily-metric="' + dailyMetric + '"]' });
   } else if (selectGroup) {
     const groups = leagueMonth(state, state.clock.day.slice(0, 7)).groups;
     const ids = selectGroup === 'history'
@@ -1821,6 +1836,7 @@ function replaceSnapshot(snapshot, archive = state?.archive ?? null) {
     filterGroup = null;
     dailyEvolutionPlayer = null;
     dailyEvolutionPeers = new Set();
+    dailyEvolutionMetric = 'position';
     playerAccess = null;
     playerAccessError = '';
     accordions.clear();
