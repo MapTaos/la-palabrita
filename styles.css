@@ -248,8 +248,11 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .daily-zone-key { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: center; color: var(--muted); font-size: .75rem; }
 .daily-zone-key span { display: inline-flex; align-items: center; gap: 4px; }
 .daily-zone-key span::before { content: ''; width: 10px; height: 8px; border: 1px solid var(--zone-line); border-radius: 3px; background: var(--zone-fill); }
-.daily-evolution-player { min-width: 0; max-width: 100%; }
-.daily-evolution-player select { display: block; max-width: 100%; }
+.daily-evolution-player summary { width: 100%; justify-content: space-between; text-align: left; cursor: pointer; }
+.daily-evolution-player[open] summary .icon { transform: rotate(180deg); }
+.daily-reference-list { display: grid; gap: 8px; max-height: min(50vh, 330px); overflow: auto; padding: 8px; }
+.daily-reference-list .player-filters { margin-top: 0; }
+.daily-comparison-title { margin: 12px 0 0; }
 .chart .chart-band { fill: var(--group-fill); stroke: var(--group-line); stroke-width: 1; opacity: .65; }
 .chart .chart-group { fill: var(--group-ink); font-size: 13px; font-weight: 760; }
 .chart .chart-point { fill: var(--group-ink); }

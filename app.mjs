@@ -859,14 +859,14 @@ function dailyChart(days, series, group, size, scoring) {
   const y = (position) => top + 8 + (position - 1) * (bottom - top - 16) / Math.max(1, size - 1);
   const topPlaces = Math.min(3, size);
   const relegated = group < GROUP_SIZES.length ? Math.min(3, size - topPlaces) : 0;
-  const zones = scoring ? [] : [
+  const zones = scoring || !group ? [] : [
     { type: group === 1 ? 'medal' : 'up', label: group === 1 ? 'Medallas' : 'Ascenso', first: 1, last: topPlaces },
     { type: 'stay', label: 'Permanencia', first: topPlaces + 1, last: size - relegated },
     { type: 'down', label: 'Descenso', first: size - relegated + 1, last: size }
   ].filter(({ first, last }) => first <= last);
   const boundary = (rank) => rank === 0 ? top : rank === size ? bottom : (y(rank) + y(rank + 1)) / 2;
   const plotWidth = width - left - right;
-  const traces = series.map(({ id, points, color }) => {
+  const traces = series.map(({ id, group: playerGroup, points, color }) => {
     const segments = points.map((point, index) => {
       const previous = points[index - 1];
       if (!point || !previous) return '';
@@ -875,17 +875,18 @@ function dailyChart(days, series, group, size, scoring) {
     }).join('');
     const markers = points.map((point, index) => {
       if (!point) return '';
-      return chartMarker({ id, group, x: x(index), y: y(point.level), day: days[index], value: point.value, color });
+      return chartMarker({ id, group: playerGroup, x: x(index), y: y(point.level), day: days[index], value: point.value, color });
     }).join('');
     return segments + markers;
   }).join('');
   const currentIndex = days.indexOf(state.clock.day);
+  const axisTitle = scoring ? 'Puntuación diaria' : group ? 'Puesto diario dentro del grupo' : 'Puesto general por día';
   return `<div class="daily-evolution-fit">
     ${zones.length ? `<div class="daily-zone-key" role="group" aria-label="Zonas de la clasificación">
       ${zones.map(({ type, label }) => `<span data-month-zone="${type}">${label}</span>`).join('')}
     </div>` : ''}
     <svg class="chart daily-evolution-chart" viewBox="0 0 ${width} ${height}" role="group"
-      aria-label="${scoring ? 'Puntuación diaria del' : 'Evolución diaria del puesto dentro del'} Grupo ${group}" data-group="${group}">
+      aria-label="${axisTitle}"${group ? ' data-group="' + group + '"' : ''}>
       ${zones.length ? `<defs><clipPath id="daily-evolution-plot">
         <rect x="${left}" y="${top}" width="${plotWidth}" height="${bottom - top}" rx="5"/>
       </clipPath></defs>
@@ -915,32 +916,41 @@ function dailyEvolutionView(now) {
   const scoring = dailyEvolutionMetric === 'score';
   const { days, snapshots, groups } = dailyEvolutionData(month);
   const player = dailyEvolutionPlayer ?? state.player;
-  const group = groupNumber(groups, player);
-  const peers = group ? groups[group - 1].filter((id) => id !== player) : [];
-  const selected = group ? [player, ...peers.filter((id) => dailyEvolutionPeers.has(id))] : [];
-  const series = selected.map((id) => ({
-    id,
-    color: playerColor(id, selected),
-    points: snapshots.map((snapshot, index) => {
-      const day = days[index];
-      if (scoring) {
-        const score = snapshot && canSeeRound(state, day) ? readResult(state, id, day) : null;
-        return score ? { level: resultColumns.indexOf(score) + 1, value: score + '/6' } : null;
-      }
-      const row = snapshot?.ranked[group - 1]?.find((entry) => entry.id === id);
-      const position = row?.position ?? row?.provisionalPosition;
-      if (position == null) return null;
-      const overall = row.overallPosition ?? row.overallProvisionalPosition;
-      const provisional = row.provisionalPosition != null || day === state.clock.day;
-      const value = overall + 'º/G' + group + (position === overall ? '' : ' · ' + position + 'º del grupo')
-        + (provisional ? ' · Provisional' : '');
-      return { level: position, value, provisional };
-    })
-  })).filter(({ points }) => points.some(Boolean));
+  const groupByPlayer = new Map(groups.flatMap((ids, index) => ids.map((id) => [id, index + 1])));
+  const peers = [...groupByPlayer.keys()].filter((id) => id !== player)
+    .sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'es'));
+  const selected = [player, ...peers.filter((id) => dailyEvolutionPeers.has(id))].filter((id) => groupByPlayer.has(id));
+  const selectedGroups = new Set(selected.map((id) => groupByPlayer.get(id)));
+  const group = selectedGroups.size === 1 ? selectedGroups.values().next().value : 0;
+  const chartSize = scoring ? resultColumns.length : group ? groups[group - 1].length : groupByPlayer.size;
+  const series = selected.map((id) => {
+    const playerGroup = groupByPlayer.get(id);
+    return {
+      id,
+      group: playerGroup,
+      color: playerColor(id, selected),
+      points: snapshots.map((snapshot, index) => {
+        const day = days[index];
+        if (scoring) {
+          const score = snapshot && canSeeRound(state, day) ? readResult(state, id, day) : null;
+          return score ? { level: resultColumns.indexOf(score) + 1, value: score + '/6' } : null;
+        }
+        const row = snapshot?.ranked[playerGroup - 1]?.find((entry) => entry.id === id);
+        const position = row?.position ?? row?.provisionalPosition;
+        if (position == null) return null;
+        const overall = row.overallPosition ?? row.overallProvisionalPosition;
+        const provisional = row.provisionalPosition != null || day === state.clock.day;
+        const value = overall + 'º/G' + playerGroup + (position === overall ? '' : ' · ' + position + 'º del grupo')
+          + (provisional ? ' · Provisional' : '');
+        return { level: group ? position : overall, value, provisional };
+      })
+    };
+  }).filter(({ points }) => points.some(Boolean));
+  const groupLabel = group ? 'Grupo ' + group : scoring ? 'Varios grupos' : 'Puesto general';
   return `<section class="section panel card" aria-labelledby="daily-evolution-title" data-evolution-chart>
     <div class="chart-options">
-      <div><h2 id="daily-evolution-title">${scoring ? 'Puntuación por día' : 'Puestos por día'}</h2>
-        <p><time datetime="${month}">${capitalize(monthLabel(month))}</time>${group ? ' · Grupo ' + group : ''}</p>
+      <div><h2 id="daily-evolution-title" tabindex="-1">${scoring ? 'Puntuación por día' : 'Puestos por día'}</h2>
+        <p><time datetime="${month}">${capitalize(monthLabel(month))}</time>${selected.length ? ' · ' + groupLabel : ''}</p>
       </div>
       ${calendarControls('daily-evolution', month === firstMonth(state), month === now, 'daily-evolution')}
     </div>
@@ -948,16 +958,22 @@ function dailyEvolutionView(now) {
       <button class="button" type="button" aria-pressed="${!scoring}" data-daily-metric="position">Puesto</button>
       <button class="button" type="button" aria-pressed="${scoring}" data-daily-metric="score">Puntuación</button>
     </div>
-    ${dailyChart(days, series, group, scoring ? resultColumns.length : peers.length + 1, scoring)}
+    ${dailyChart(days, series, group, chartSize, scoring)}
     <div class="chart-player-options">
-      <div class="chart-options"><label class="daily-evolution-player" for="daily-evolution-player"><span class="field-label">Jugador de referencia</span>
-        <select id="daily-evolution-player" class="field-input">
-          ${group ? '' : `<option value="${player}" selected>${escape(nameOf(player))} (sin grupo ese mes)</option>`}
-          ${groups.map((ids, index) => ids.length ? `<optgroup label="Grupo ${index + 1}">
-            ${ids.map((id) => `<option value="${id}" ${id === player ? 'selected' : ''}>${escape(nameOf(id))}</option>`).join('')}</optgroup>` : '').join('')}
-        </select></label></div>
-      ${peers.length ? `<div class="player-filters" role="group" aria-label="Comparar jugadores del Grupo ${group}">
-        ${peers.map((id) => chartPlayerButton(id, dailyEvolutionPeers.has(id), 'daily-evolution-peer', playerColor(id, selected))).join('')}</div>` : ''}
+      <details class="daily-evolution-player">
+        <summary class="button"><span>Jugador de referencia · ${playerName(player)}${groupByPlayer.has(player) ? '' : ' (sin grupo ese mes)'}</span>${icon('down')}</summary>
+        <div class="daily-reference-list">
+          ${groups.map((ids, index) => ids.length ? `<div>
+            <p class="field-label">Grupo ${index + 1}</p>
+            <div class="player-filters" role="group" aria-label="Grupo ${index + 1}">
+              ${ids.map((id) => chartPlayerButton(id, id === player, 'daily-reference-player', playerColor(id, [player]))).join('')}
+            </div></div>` : '').join('')}
+        </div>
+      </details>
+      ${peers.length ? `<h3 class="field-label daily-comparison-title" id="daily-comparison-title">Comparar jugadores</h3>
+        <div class="player-filters" role="group" aria-labelledby="daily-comparison-title">
+          ${peers.map((id) => chartPlayerButton(id, dailyEvolutionPeers.has(id), 'daily-evolution-peer', playerColor(id, selected))).join('')}
+        </div>` : ''}
     </div>
   </section>`;
 }
@@ -1350,7 +1366,7 @@ document.addEventListener('click', async (event) => {
     }
     return;
   }
-  const { period, step, evolve, range, playerFilter, dailyEvolutionPeer, dailyMetric, selectGroup, departure } = target.dataset;
+  const { period, step, evolve, range, playerFilter, dailyEvolutionPeer, dailyReferencePlayer, dailyMetric, selectGroup, departure } = target.dataset;
   if (period) {
     adjustPeriod(period, Number(step), target.closest('.calendar-controls').dataset.periodSource);
   } else if (target.hasAttribute('data-theme-toggle')) {
@@ -1386,6 +1402,11 @@ document.addEventListener('click', async (event) => {
     if (dailyEvolutionPeers.has(dailyEvolutionPeer)) dailyEvolutionPeers.delete(dailyEvolutionPeer);
     else dailyEvolutionPeers.add(dailyEvolutionPeer);
     render({ focus: '[data-daily-evolution-peer="' + dailyEvolutionPeer + '"]' });
+  } else if (dailyReferencePlayer) {
+    dailyEvolutionPlayer = dailyReferencePlayer;
+    dailyEvolutionPeers.clear();
+    render({ focus: '#daily-evolution-title' });
+    document.getElementById('daily-evolution-title').scrollIntoView({ block: 'start' });
   } else if (dailyMetric) {
     dailyEvolutionMetric = dailyMetric;
     render({ focus: '[data-daily-metric="' + dailyMetric + '"]' });
@@ -1468,10 +1489,6 @@ main.addEventListener('change', (event) => {
   } else if (event.target.id === 'filter-group') {
     filterGroup = event.target.value === 'history' ? 'history' : Number(event.target.value);
     render({ focus: '#filter-group' });
-  } else if (event.target.id === 'daily-evolution-player') {
-    dailyEvolutionPlayer = event.target.value;
-    dailyEvolutionPeers.clear();
-    render({ focus: '#daily-evolution-player' });
   }
 });
 
