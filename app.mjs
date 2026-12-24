@@ -162,7 +162,7 @@ function renderAccount() {
   const previous = dateShift(state.clock.day, -1);
   const missingYesterday = admin && !readWord(state, previous, state.clock.day);
   const today = state.clock.day;
-  const missingToday = admin && Boolean(readResult(state, state.player, today)) && !state.words[today];
+  const missingToday = admin && Boolean(readResult(state, state.player, today)) && !state.todayWord;
   const alertLabel = missingToday && missingYesterday ? ' · Faltan las palabras de ayer y de hoy'
     : missingToday ? ' · Falta la palabra de hoy' : missingYesterday ? ' · Falta la palabra de ayer' : '';
   account.innerHTML = `${admin ? `<a class="button button-icon admin-link" href="#admin" data-community-label="Admin"
@@ -444,7 +444,7 @@ function todayView() {
     : 'Sin datos diarios de participación para esta jornada';
   const hasSummary = rows.some(({ id }) => isSummarizedDay(state, id, day));
   const partialRanking = rows.some(({ incompleteSummary }) => incompleteSummary);
-  const canEnterWord = today && attempt && state.admin && !state.words[day];
+  const canEnterWord = today && attempt && state.admin && !state.todayWord;
   const hasStandings = data?.groups.some((ids) => ids.length);
   const zones = hasStandings && !partialRanking && (see || state.dailyPreview) ? monthlyZones(data, month, day) : null;
   return `<div class="today-period">${calendarControls('day', day <= firstDailyDate(), today)}</div>
@@ -1204,7 +1204,7 @@ function adminView() {
       <section class="panel card" aria-labelledby="word-form-title">
         <div class="card-top"><div class="card-title">${icon('grid')}<h2 id="word-form-title" tabindex="-1">Palabra del día</h2></div><span class="pill">#${gameNumber(day)}</span></div>
         <p class="card-desc">Registra la palabra del ${dayLabel(day)} entre las 06:00 de ese día y las 05:59 del día siguiente, hora de Galicia.</p>
-        ${wordForm('word-form', day, state.words[day])}
+        ${wordForm('word-form', day, state.todayWord)}
       </section>
       <section class="panel card" aria-labelledby="past-word-title">
         <div class="card-title"><h2 id="past-word-title">Palabra de un día anterior</h2></div>
@@ -1704,7 +1704,7 @@ main.addEventListener('submit', async (event) => {
       const attempt = updated.results[day]?.[updated.player];
       if (!attempt) throw new Error('No se ha podido confirmar el registro. Vuelve a intentarlo.');
       replaceSnapshot(updated);
-      if (current === 'hoy' && updated.admin && updated.clock.day === day && !updated.words[day]) {
+      if (current === 'hoy' && state.admin && state.clock.day === day && !state.todayWord) {
         jump('admin');
         main.querySelector('#word-form-title').focus();
       } else {
@@ -1841,7 +1841,10 @@ function replaceSnapshot(snapshot, archive = state?.archive ?? null) {
   if (changedPlayer || (changedDay && dailyEvolutionMonth === state?.clock.day.slice(0, 7))) {
     dailyEvolutionMonth = snapshot.clock.day.slice(0, 7);
   }
-  state = { ...snapshot, archive };
+  // Keep the administrator's current solution out of the published word collection.
+  const words = Object.fromEntries(publishedWords(snapshot).map(({ day, word }) => [day, word]));
+  const todayWord = snapshot.admin ? snapshot.words[snapshot.clock.day] ?? null : null;
+  state = { ...snapshot, archive, words, todayWord };
   if (changedPlayer || changedDay) {
     selectedDay = state.clock.day;
     selectedMonth = selectedDay.slice(0, 7);
