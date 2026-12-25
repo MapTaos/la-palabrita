@@ -850,7 +850,7 @@ function dailyChart(days, series, group, size, scoring) {
     ? '<p class="empty">No hay puntuaciones diarias visibles para esta selección.</p>'
     : '<p class="empty">No hay puestos diarios disponibles para esta selección.</p>';
   const width = 390;
-  const height = 220;
+  const height = 300;
   const left = 32;
   const right = 12;
   const top = 14;
@@ -870,8 +870,9 @@ function dailyChart(days, series, group, size, scoring) {
     const segments = points.map((point, index) => {
       const previous = points[index - 1];
       if (!point || !previous) return '';
+      const dashed = scoring || point.provisional || previous.provisional;
       return `<line x1="${x(index - 1)}" y1="${y(previous.level)}" x2="${x(index)}" y2="${y(point.level)}"
-        style="stroke:${color}" stroke-width="2.3" ${scoring || point.provisional || previous.provisional ? 'stroke-dasharray="4 3"' : ''}/>`;
+        style="stroke:${color}" stroke-width="${dashed ? 1.4 : 2.3}" ${dashed ? 'stroke-dasharray="4 3"' : ''}/>`;
     }).join('');
     const markers = points.map((point, index) => {
       if (!point) return '';
