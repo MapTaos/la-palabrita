@@ -871,7 +871,7 @@ function dailyChart(days, series, group, size, scoring) {
       const previous = points[index - 1];
       if (!point || !previous) return '';
       return `<line x1="${x(index - 1)}" y1="${y(previous.level)}" x2="${x(index)}" y2="${y(point.level)}"
-        style="stroke:${color}" stroke-width="2.3" ${point.provisional || previous.provisional ? 'stroke-dasharray="4 3"' : ''}/>`;
+        style="stroke:${color}" stroke-width="2.3" ${scoring || point.provisional || previous.provisional ? 'stroke-dasharray="4 3"' : ''}/>`;
     }).join('');
     const markers = points.map((point, index) => {
       if (!point) return '';
