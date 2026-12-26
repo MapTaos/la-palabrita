@@ -62,6 +62,7 @@ let evolutionEnd = selectedMonth;
 let evolutionRange = '6';
 let monthlyEvolutionMetric = 'position';
 let selectedPlayers = new Set();
+let activeEvolutionPlayersOnly = false;
 let dailyEvolutionMonth = selectedMonth;
 let dailyEvolutionMetric = 'position';
 const dailyEvolutionCache = new WeakMap();
@@ -752,30 +753,53 @@ function chartMarker({ id, group, x, y, month, day, value, color = playerColor(i
   return `<g class="chart-marker" role="button" tabindex="0" data-point-player="${id}" data-${day ? 'day' : 'month'}="${date}" data-value="${value}"
     aria-label="${escape(nameOf(id))} · ${date} · ${value}" aria-pressed="false">
     <circle class="chart-hit" cx="${x}" cy="${y}" r="${hitRadius}"/>
-    <circle class="chart-point" data-group="${group}" cx="${x}" cy="${y}" r="2" style="stroke:${color};stroke-width:1"/>
+    <circle class="chart-point" data-group="${group}" cx="${x}" cy="${y}" r="${day ? 2 : 1.5}" style="stroke:${color};stroke-width:${day ? 1 : .8}"/>
   </g>`;
 }
 
-function chartDetails(series) {
+function chartDetails(series, metric) {
+  const legends = series.map(({ id, color = playerColor(id), points }) => {
+    const name = playerName(id);
+    if (!metric) return `<span><i style="--color:${color}"></i>${name}</span>`;
+    const values = points.filter(Boolean).map((point) => point[metric]);
+    const mean = values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+    const ranks = metric === 'overallPosition';
+    const value = averageLabel(mean) + (ranks && mean !== null ? 'º' : '');
+    return `<span><i style="--color:${color}"></i><span class="legend-player">${name}
+      <small class="legend-average">${ranks ? 'Puesto medio' : 'Media de puntos'} ${value}</small></span></span>`;
+  });
   return `<p class="chart-selection" role="status" hidden></p>
-    <div class="legend">${series.map(({ id, color = playerColor(id) }) => `<span><i style="--color:${color}"></i>${playerName(id)}</span>`).join('')}</div>`;
+    <div class="legend">${legends.join('')}</div>`;
 }
 
 function evolutionPlayerPicker() {
   const roster = rosterPlayers(state);
-  const liveNames = new Set(roster.map(({ name }) => name.toLocaleLowerCase('es')));
-  const players = roster.map(({ id }) => id);
-  for (const [id, { name, liveId }] of Object.entries(state.archive?.players ?? {})) {
-    if (!liveId && !liveNames.has(name.toLocaleLowerCase('es'))) players.push(id);
+  const day = state.clock.day;
+  const visible = activeEvolutionPlayersOnly
+    ? roster.filter(({ joinedOn, leftOn }) => joinedOn <= day && (!leftOn || leftOn >= day))
+    : roster;
+  const players = visible.map(({ id }) => id);
+  if (!activeEvolutionPlayersOnly) {
+    const liveNames = new Set(roster.map(({ name }) => name.toLocaleLowerCase('es')));
+    for (const [id, { name, liveId }] of Object.entries(state.archive?.players ?? {})) {
+      if (!liveId && !liveNames.has(name.toLocaleLowerCase('es'))) players.push(id);
+    }
   }
   players.sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'es'));
   const count = selectedPlayers.size;
   return `<details class="panel evolution-player-picker" id="evolution-player-picker"${accordions.get('evolution-player-picker') ? ' open' : ''}>
     <summary><span>Jugadores de las gráficas</span>
       <span class="pill" aria-label="${count} ${count === 1 ? 'jugador seleccionado' : 'jugadores seleccionados'}">${count}</span>${icon('down')}</summary>
+    <div class="evolution-picker-actions">
+      <div class="range" role="group" aria-label="Jugadores que se muestran en la lista">
+        <button class="button" type="button" data-player-scope="all" aria-pressed="${!activeEvolutionPlayersOnly}">Todos</button>
+        <button class="button" type="button" data-player-scope="active" aria-pressed="${activeEvolutionPlayersOnly}">Activos</button>
+      </div>
+      <button class="button button-small" type="button" data-clear-players ${count ? '' : 'disabled'}>Limpiar selección</button>
+    </div>
     <div class="player-filters" role="group" aria-label="Jugadores de las gráficas">
-      ${players.map((id) => `<button class="button button-small" type="button" data-player-filter="${id}" aria-pressed="${selectedPlayers.has(id)}">
-        <span class="filter-dot" style="--color:${playerColor(id)}"></span>${playerName(id)}</button>`).join('')}
+      ${players.length ? players.map((id) => `<button class="button button-small" type="button" data-player-filter="${id}" aria-pressed="${selectedPlayers.has(id)}">
+        <span class="filter-dot" style="--color:${playerColor(id)}"></span>${playerName(id)}</button>`).join('') : '<p class="muted">No hay jugadores activos.</p>'}
     </div>
   </details>`;
 }
@@ -796,8 +820,9 @@ function monthlyAverageScale(series) {
 
 function chartView(months, series, now, groupSizes, overallMax, scoring) {
   if (!series.length) return '<p class="empty">Selecciona al menos un jugador para ver su evolución.</p>';
+  const details = chartDetails(series, scoring ? 'average' : 'overallPosition');
   const scale = scoring ? monthlyAverageScale(series) : null;
-  if (scoring && !scale) return '<p class="empty">No hay medias mensuales visibles para esta selección.</p>';
+  if (scoring && !scale) return '<p class="empty">No hay medias mensuales visibles para esta selección.</p>' + details;
   const width = Math.max(390, Math.round(main.clientWidth * 390 / 650));
   const height = 318;
   const left = 39;
@@ -828,7 +853,7 @@ function chartView(months, series, now, groupSizes, overallMax, scoring) {
   const traces = series.map(({ id, points }) => {
     const color = playerColor(id);
     const segments = points.map((point, index) =>
-      point && points[index - 1] ? `<line x1="${x(index - 1)}" y1="${y(points[index - 1])}" x2="${x(index)}" y2="${y(point)}" style="stroke:${color}" stroke-width="2.3" ${index === currentIndex ? 'stroke-dasharray="5 4"' : ''}/>` : '').join('');
+      point && points[index - 1] ? `<line x1="${x(index - 1)}" y1="${y(points[index - 1])}" x2="${x(index)}" y2="${y(point)}" style="stroke:${color}" stroke-width="1.4" ${index === currentIndex ? 'stroke-dasharray="5 4"' : ''}/>` : '').join('');
     const markers = points.map((point, index) => {
       if (!point) return '';
       const month = capitalize(monthLabel(months[index]));
@@ -855,7 +880,7 @@ function chartView(months, series, now, groupSizes, overallMax, scoring) {
       ${labelIndices.map((index) => `<text class="chart-month" x="${x(index)}" y="${axisLabelY}" text-anchor="end"
         transform="rotate(-55 ${x(index)} ${axisLabelY})">${shortMonthLabel(months[index])}</text>`).join('')}
     </svg></div>
-    ${chartDetails(series)}`;
+    ${details}`;
 }
 
 function dailyEvolutionData(month) {
@@ -1228,7 +1253,7 @@ const views = { hoy: todayView, mes: monthView, evolucion: evolutionView, medall
 
 function navigationSnapshot() {
   return { view: current, selectedDay, selectedMonth, medalMonth, evolutionEnd,
-    evolutionRange, monthlyEvolutionMetric, selectedPlayers: [...selectedPlayers],
+    evolutionRange, monthlyEvolutionMetric, selectedPlayers: [...selectedPlayers], activeEvolutionPlayersOnly,
     dailyEvolutionMonth, dailyEvolutionMetric };
 }
 
@@ -1259,6 +1284,7 @@ function restoreNavigation(entry, top = true) {
     evolutionRange = ['6', '12', 'all'].includes(saved.evolutionRange) ? saved.evolutionRange : '6';
     monthlyEvolutionMetric = saved.monthlyEvolutionMetric === 'score' ? 'score' : 'position';
     selectedPlayers = new Set((saved.selectedPlayers ?? [state.player]).filter((id) => displayedPlayer(id)));
+    activeEvolutionPlayersOnly = saved.activeEvolutionPlayersOnly === true;
     dailyEvolutionMonth = boundedMonth(saved.dailyEvolutionMonth, month, firstMonth(state));
     dailyEvolutionMetric = saved.dailyEvolutionMetric === 'score' ? 'score' : 'position';
   }
@@ -1368,7 +1394,7 @@ document.addEventListener('click', async (event) => {
     }
     return;
   }
-  const { period, step, evolve, range, playerFilter, dailyMetric, monthlyMetric, departure } = target.dataset;
+  const { period, step, evolve, range, playerFilter, playerScope, dailyMetric, monthlyMetric, departure } = target.dataset;
   if (period) {
     adjustPeriod(period, Number(step), target.closest('.calendar-controls').dataset.periodSource);
   } else if (target.hasAttribute('data-theme-toggle')) {
@@ -1407,6 +1433,13 @@ document.addEventListener('click', async (event) => {
     accordions.set('evolution-player-picker', true);
     render({ focus: '[data-player-filter="' + playerFilter + '"]' });
     document.querySelector('#evolution-player-picker .player-filters').scrollTop = scrollTop;
+  } else if (target.hasAttribute('data-clear-players')) {
+    selectedPlayers.clear();
+    render({ focus: '#evolution-player-picker summary' });
+  } else if (playerScope) {
+    activeEvolutionPlayersOnly = playerScope === 'active';
+    accordions.set('evolution-player-picker', true);
+    render({ focus: '[data-player-scope="' + playerScope + '"]' });
   } else if (dailyMetric) {
     dailyEvolutionMetric = dailyMetric;
     render({ focus: '[data-daily-metric="' + dailyMetric + '"]' });
@@ -1841,6 +1874,7 @@ function replaceSnapshot(snapshot, archive = state?.archive ?? null) {
   }
   if (changedPlayer) {
     selectedPlayers = new Set([state.player]);
+    activeEvolutionPlayersOnly = false;
     monthlyEvolutionMetric = 'position';
     dailyEvolutionMetric = 'position';
     playerAccess = null;

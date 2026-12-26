@@ -253,6 +253,7 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .evolution-player-picker summary .pill { margin-inline-start: auto; }
 .evolution-player-picker[open] summary .icon { transform: rotate(180deg); }
 .evolution-player-picker .player-filters { max-height: min(45vh, 300px); overflow: auto; margin: 0; padding: 6px 12px 12px; }
+.evolution-picker-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding: 0 12px 4px; }
 .chart .chart-band { fill: var(--group-fill); stroke: var(--group-line); stroke-width: 1; opacity: .65; }
 .chart .chart-group { fill: var(--group-ink); font-size: 13px; font-weight: 760; }
 .chart .chart-point { fill: var(--group-ink); }
@@ -269,6 +270,8 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .legend, .player-filters { display: flex; gap: 7px; flex-wrap: wrap; }
 .legend { margin-top: 11px; }
 .legend > span { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px 3px 2px; color: var(--muted); font-size: .79rem; }
+.legend-player { display: grid; justify-items: start; gap: 1px; min-width: 0; }
+.legend-average { font-size: .73rem; font-variant-numeric: tabular-nums; }
 .legend i, .filter-dot { width: 9px; height: 9px; display: inline-block; border-radius: 50%; background: var(--color); }
 .filter-dot { background: #586355; }
 .player-filters { margin-top: 10px; }
