@@ -940,7 +940,7 @@ function dailyChart(days, series, group, size, scoring) {
     return segments + markers;
   }).join('');
   const currentIndex = days.indexOf(state.clock.day);
-  const axisTitle = scoring ? 'Puntuación diaria' : group ? 'Puesto diario dentro del grupo' : 'Puesto general por día';
+  const axisTitle = scoring ? 'Puntos diarios' : group ? 'Puesto diario dentro del grupo' : 'Puesto general por día';
   return `<div class="daily-evolution-fit">
     ${zones.length ? `<div class="daily-zone-key" role="group" aria-label="Zonas de la clasificación">
       ${zones.map(({ type, label }) => `<span data-month-zone="${type}">${label}</span>`).join('')}
@@ -1006,14 +1006,14 @@ function dailyEvolutionView(now) {
   const groupLabel = group ? 'Grupo ' + group : scoring ? 'Varios grupos' : 'Puesto general';
   return `<section class="section panel card" aria-labelledby="daily-evolution-title" data-evolution-chart>
     <div class="chart-options">
-      <div><h2 id="daily-evolution-title">${scoring ? 'Puntuación por día' : 'Puestos por día'}</h2>
+      <div><h2 id="daily-evolution-title">${scoring ? 'Puntos por día' : 'Puestos por día'}</h2>
         <p><time datetime="${month}">${capitalize(monthLabel(month))}</time>${selected.length ? ' · ' + groupLabel : ''}</p>
       </div>
       ${calendarControls('daily-evolution', month === firstMonth(state), month === now, 'daily-evolution')}
     </div>
     <div class="range" role="group" aria-label="Datos de la gráfica diaria">
       <button class="button" type="button" aria-pressed="${!scoring}" data-daily-metric="position">Puesto</button>
-      <button class="button" type="button" aria-pressed="${scoring}" data-daily-metric="score">Puntuación</button>
+      <button class="button" type="button" aria-pressed="${scoring}" data-daily-metric="score">Puntos</button>
     </div>
     ${dailyChart(days, series, group, chartSize, scoring)}
   </section>`;
