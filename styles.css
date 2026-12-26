@@ -248,11 +248,11 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .daily-zone-key { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: center; color: var(--muted); font-size: .75rem; }
 .daily-zone-key span { display: inline-flex; align-items: center; gap: 4px; }
 .daily-zone-key span::before { content: ''; width: 10px; height: 8px; border: 1px solid var(--zone-line); border-radius: 3px; background: var(--zone-fill); }
-.daily-evolution-player summary { width: 100%; justify-content: space-between; text-align: left; cursor: pointer; }
-.daily-evolution-player[open] summary .icon { transform: rotate(180deg); }
-.daily-reference-list { display: grid; gap: 8px; max-height: min(50vh, 330px); overflow: auto; padding: 8px; }
-.daily-reference-list .player-filters { margin-top: 0; }
-.daily-comparison-title { margin: 12px 0 0; }
+.evolution-player-picker { margin-bottom: 12px; }
+.evolution-player-picker summary { display: flex; align-items: center; gap: 8px; padding: 10px 12px; cursor: pointer; list-style: none; font-weight: 650; }
+.evolution-player-picker summary .pill { margin-inline-start: auto; }
+.evolution-player-picker[open] summary .icon { transform: rotate(180deg); }
+.evolution-player-picker .player-filters { max-height: min(45vh, 300px); overflow: auto; margin: 0; padding: 6px 12px 12px; }
 .chart .chart-band { fill: var(--group-fill); stroke: var(--group-line); stroke-width: 1; opacity: .65; }
 .chart .chart-group { fill: var(--group-ink); font-size: 13px; font-weight: 760; }
 .chart .chart-point { fill: var(--group-ink); }
@@ -387,7 +387,6 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .category-table .period-start { border-inline-start: 2px solid var(--line); }
 .category-table .category-best { display: inline-block; padding-inline: 3px; border-radius: 3px; background: var(--best-fill); color: var(--best-text); font-weight: 780; }
 .pill-inactive.pill { background: var(--inactive-fill); color: var(--danger); }
-.chart-player-options { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 10px; }
 .roster-form { display: flex; align-items: end; flex-wrap: wrap; gap: 9px; padding: 0 20px 16px; }
 .roster-form label { width: min(100%, 300px); }
 .roster-form .field-input { width: 100%; }
