@@ -60,6 +60,7 @@ let selectedMonth = selectedDay.slice(0, 7);
 let medalMonth = selectedMonth;
 let evolutionEnd = selectedMonth;
 let evolutionRange = '6';
+let monthlyEvolutionMetric = 'position';
 let selectedPlayers = new Set();
 let filterGroup = null;
 let dailyEvolutionMonth = selectedMonth;
@@ -767,8 +768,24 @@ function chartPlayerButton(id, selected, filter, color = playerColor(id)) {
   return `<button class="button button-small" type="button" data-${filter}="${id}" aria-pressed="${selected}"><span class="filter-dot" style="--color:${color}"></span>${playerName(id)}</button>`;
 }
 
-function chartView(months, series, now, groupSizes, overallMax) {
+function monthlyAverageScale(series) {
+  const values = series.flatMap(({ points }) => points.filter(Boolean).map(({ average }) => average * 100));
+  if (!values.length) return null;
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const targetStep = Math.max(1, (max - min) / 5);
+  const magnitude = 10 ** Math.floor(Math.log10(targetStep));
+  const step = [1, 2, 5, 10].map((multiple) => multiple * magnitude).find((value) => value >= targetStep);
+  const lower = Math.max(100, (Math.floor(min / step) - 1) * step);
+  const upper = Math.min(700, (Math.ceil(max / step) + 1) * step);
+  const ticks = Array.from({ length: Math.floor((upper - lower) / step) + 1 }, (_, index) => lower + index * step);
+  return { lower, upper, ticks };
+}
+
+function chartView(months, series, now, groupSizes, overallMax, scoring) {
   if (!series.length) return '<p class="empty">Selecciona al menos un jugador para ver su evolución.</p>';
+  const scale = scoring ? monthlyAverageScale(series) : null;
+  if (scoring && !scale) return '<p class="empty">No hay medias mensuales visibles para esta selección.</p>';
   const width = Math.max(390, Math.round(main.clientWidth * 390 / 650));
   const height = 318;
   const left = 39;
@@ -784,10 +801,17 @@ function chartView(months, series, now, groupSizes, overallMax) {
   const labelCount = Math.min(months.length, Math.max(12, Math.floor(width / 30)));
   const labelIndices = Array.from({ length: labelCount }, (_, index) =>
     labelCount === 1 ? 0 : Math.round(index * (months.length - 1) / (labelCount - 1)));
-  const y = ({ group, position, overallPosition }) => overallMax
-    ? top + 8 + (overallPosition - 1) * (height - top - bottom - 16) / (overallMax - 1)
-    : top + (group - 1) * laneHeight + 17 + (position - 1) * (laneHeight - 34) / (groupSizes[group - 1] - 1);
-  const ticks = overallMax ? [1, ...Array.from({ length: Math.floor(overallMax / 10) }, (_, index) => 10 * (index + 1))] : [];
+  const axisHeight = height - top - bottom - 16;
+  const y = ({ group, position, overallPosition, average }) => {
+    if (scale) return top + 8 + (average * 100 - scale.lower) * axisHeight / (scale.upper - scale.lower);
+    if (overallMax) return top + 8 + (overallPosition - 1) * axisHeight / (overallMax - 1);
+    return top + (group - 1) * laneHeight + 17 + (position - 1) * (laneHeight - 34) / (groupSizes[group - 1] - 1);
+  };
+  const ticks = scale ? scale.ticks.map((value) => ({ line: y({ average: value / 100 }), label: averageLabel(value / 100) }))
+    : overallMax ? [1, ...Array.from({ length: Math.floor(overallMax / 10) }, (_, index) => 10 * (index + 1))]
+      .map((rank) => ({ line: y({ overallPosition: rank }), label: rank + 'º' })) : [];
+  const label = scoring ? 'Evolución mensual de la media ponderada.'
+    : overallMax ? 'Evolución del puesto general por mes.' : 'Evolución de G1 a G4. El eje indica el puesto dentro de cada grupo.';
   const currentIndex = months.indexOf(now);
   const traces = series.map(({ id, points }) => {
     const color = playerColor(id);
@@ -796,18 +820,15 @@ function chartView(months, series, now, groupSizes, overallMax) {
     const markers = points.map((point, index) => {
       if (!point) return '';
       const month = capitalize(monthLabel(months[index]));
-      const value = point.overallPosition + 'º/G' + point.group;
+      const value = scoring ? averageLabel(point.average) : point.overallPosition + 'º/G' + point.group;
       return chartMarker({ id, group: point.group, x: x(index), y: y(point), month, value, hitRadius });
     }).join('');
     return segments + markers;
   }).join('');
   return `<div class="monthly-evolution-fit">
-    <svg class="chart monthly-evolution-chart" viewBox="0 0 ${width} ${height}" role="group" aria-label="${overallMax ? 'Evolución del puesto general por mes.' : 'Evolución de G1 a G4. El eje indica el puesto dentro de cada grupo.'}">
-      ${overallMax ? ticks.map((rank) => {
-        const line = y({ overallPosition: rank });
-        return `<line class="archive-gridline" x1="${left}" y1="${line}" x2="${width - right}" y2="${line}"/>
-          <text x="${left - 4}" y="${line + 4}" text-anchor="end">${rank}º</text>`;
-      }).join('') : groupSizes.map((size, index) => {
+    <svg class="chart monthly-evolution-chart" viewBox="0 0 ${width} ${height}" role="group" aria-label="${label}">
+      ${ticks.length ? ticks.map(({ line, label }) => `<line class="archive-gridline" x1="${left}" y1="${line}" x2="${width - right}" y2="${line}"/>
+        <text x="${left - 4}" y="${line + 4}" text-anchor="end">${label}</text>`).join('') : groupSizes.map((size, index) => {
         const group = index + 1;
         const laneTop = top + index * laneHeight;
         return `<g data-group="${group}">
@@ -1018,9 +1039,9 @@ function evolutionTable(months, snapshots, now) {
   </section>`;
 }
 
-function archiveSelection(monthly) {
+function archiveSelection(monthly, scoring) {
   return [...new Set(monthly.filter(({ archived }) => archived).flatMap(({ ranked }) =>
-    ranked[0].filter((row) => row.position != null).map((row) => row.id)))];
+    ranked[0].filter((row) => scoring ? Number.isFinite(row.average) : row.position != null).map((row) => row.id)))];
 }
 
 function evolutionMonths(end) {
@@ -1033,6 +1054,8 @@ function evolutionMonths(end) {
 
 function evolutionView() {
   const now = state.clock.day.slice(0, 7);
+  const scoring = monthlyEvolutionMetric === 'score';
+  const showCurrentScores = canSeeRound(state, state.clock.day);
   const currentMonth = leagueMonth(state, now);
   const groups = currentMonth.groups;
   const selectedGroup = filterGroup ?? (groupNumber(groups, state.player) || 1);
@@ -1043,26 +1066,34 @@ function evolutionView() {
     const boundaries = historicalBoundaries(months[monthIndex]);
     return new Map(ranked.flatMap((rows, index) => rows.map((row) => [row.id, {
       group: archived ? boundaries.findIndex((end) => row.position != null && row.position <= end) + 1 : index + 1,
-      position: row.position, overallPosition: row.overallPosition
+      position: row.position, overallPosition: row.overallPosition,
+      average: months[monthIndex] !== now || showCurrentScores || row.id === state.player ? row.average : null
     }])));
   });
   const series = [...selectedPlayers].map((id) => ({
-    id, points: snapshots.map((snapshot) => snapshot.get(id)?.position == null ? null : snapshot.get(id))
+    id, points: snapshots.map((snapshot) => {
+      const point = snapshot.get(id);
+      return (scoring ? Number.isFinite(point?.average) : point?.position != null) ? point : null;
+    })
   }));
   const groupSizes = GROUP_SIZES.map((size, index) => Math.max(size, ...monthly.map(({ ranked }) => ranked[index]?.length ?? 0)));
   const overallMax = monthly.some(({ archived }) => archived)
     ? Math.max(10, ...snapshots.flatMap((snapshot) => [...snapshot.values()].map(({ overallPosition }) => overallPosition ?? 0)))
     : null;
-  const group = selectedGroup === 'history' ? archiveSelection(monthly) : groups[selectedGroup - 1];
+  const group = selectedGroup === 'history' ? archiveSelection(monthly, scoring) : groups[selectedGroup - 1];
   const allSelected = group.length > 0 && group.every((id) => selectedPlayers.has(id));
   const filterIds = [...new Set([...group, ...selectedPlayers])];
   return `<header class="page-head head-split">
     <div><h1>Evolución</h1><p>El grupo y el puesto que ocupó cada jugador mes a mes. El mes en curso es provisional.</p></div>
     <div class="head-aside">${calendarControls('evolution', evolutionEnd === first, evolutionEnd === now)}</div></header>
     <section class="panel card" aria-labelledby="evolution-players" data-evolution-chart>
-      <div class="chart-options"><h2 id="evolution-players">Puestos por mes</h2>
+      <div class="chart-options"><h2 id="evolution-players">${scoring ? 'Puntos por mes' : 'Puestos por mes'}</h2>
       ${rangeButtons('chart')}</div>
-      ${chartView(months, series, now, groupSizes, overallMax)}
+      <div class="range" role="group" aria-label="Datos de la gráfica mensual">
+        <button class="button" type="button" aria-pressed="${!scoring}" data-monthly-metric="position">Puesto</button>
+        <button class="button" type="button" aria-pressed="${scoring}" data-monthly-metric="score">Puntos</button>
+      </div>
+      ${chartView(months, series, now, groupSizes, overallMax, scoring)}
       <div class="chart-player-options">
         <div class="chart-options"><h3>Jugadores de la gráfica</h3>
         <div class="actions">
@@ -1225,7 +1256,7 @@ const views = { hoy: todayView, mes: monthView, evolucion: evolutionView, medall
 
 function navigationSnapshot() {
   return { view: current, selectedDay, selectedMonth, medalMonth, evolutionEnd,
-    evolutionRange, selectedPlayers: [...selectedPlayers], filterGroup,
+    evolutionRange, monthlyEvolutionMetric, selectedPlayers: [...selectedPlayers], filterGroup,
     dailyEvolutionMonth, dailyEvolutionPlayer, dailyEvolutionMetric, dailyEvolutionPeers: [...dailyEvolutionPeers] };
 }
 
@@ -1254,6 +1285,7 @@ function restoreNavigation(entry, top = true) {
     medalMonth = boundedMonth(saved.medalMonth, month);
     evolutionEnd = boundedMonth(saved.evolutionEnd, month);
     evolutionRange = ['6', '12', 'all'].includes(saved.evolutionRange) ? saved.evolutionRange : '6';
+    monthlyEvolutionMetric = saved.monthlyEvolutionMetric === 'score' ? 'score' : 'position';
     selectedPlayers = new Set((saved.selectedPlayers ?? [state.player]).filter((id) => displayedPlayer(id)));
     filterGroup = [1, 2, 3, 4, 'history'].includes(saved.filterGroup) ? saved.filterGroup : null;
     dailyEvolutionMonth = boundedMonth(saved.dailyEvolutionMonth, month, firstMonth(state));
@@ -1367,7 +1399,7 @@ document.addEventListener('click', async (event) => {
     }
     return;
   }
-  const { period, step, evolve, range, playerFilter, dailyEvolutionPeer, dailyReferencePlayer, dailyMetric, selectGroup, departure } = target.dataset;
+  const { period, step, evolve, range, playerFilter, dailyEvolutionPeer, dailyReferencePlayer, dailyMetric, monthlyMetric, selectGroup, departure } = target.dataset;
   if (period) {
     adjustPeriod(period, Number(step), target.closest('.calendar-controls').dataset.periodSource);
   } else if (target.hasAttribute('data-theme-toggle')) {
@@ -1395,6 +1427,9 @@ document.addEventListener('click', async (event) => {
   } else if (range) {
     evolutionRange = range;
     render({ focus: '[data-range-source="' + target.dataset.rangeSource + '"][data-range="' + range + '"]' });
+  } else if (monthlyMetric) {
+    monthlyEvolutionMetric = monthlyMetric;
+    render({ focus: '[data-monthly-metric="' + monthlyMetric + '"]' });
   } else if (playerFilter) {
     if (selectedPlayers.has(playerFilter)) selectedPlayers.delete(playerFilter);
     else selectedPlayers.add(playerFilter);
@@ -1414,7 +1449,7 @@ document.addEventListener('click', async (event) => {
   } else if (selectGroup) {
     const groups = leagueMonth(state, state.clock.day.slice(0, 7)).groups;
     const ids = selectGroup === 'history'
-      ? archiveSelection(evolutionMonths(evolutionEnd).map((month) => monthlyRecord(state, month)))
+      ? archiveSelection(evolutionMonths(evolutionEnd).map((month) => monthlyRecord(state, month)), monthlyEvolutionMetric === 'score')
       : groups[Number(selectGroup) - 1];
     if (ids.every((id) => selectedPlayers.has(id))) ids.forEach((id) => selectedPlayers.delete(id));
     else ids.forEach((id) => selectedPlayers.add(id));
@@ -1855,6 +1890,7 @@ function replaceSnapshot(snapshot, archive = state?.archive ?? null) {
   if (changedPlayer) {
     selectedPlayers = new Set([state.player]);
     filterGroup = null;
+    monthlyEvolutionMetric = 'position';
     dailyEvolutionPlayer = null;
     dailyEvolutionPeers = new Set();
     dailyEvolutionMetric = 'position';
