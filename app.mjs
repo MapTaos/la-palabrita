@@ -6,6 +6,7 @@ import {
 } from './league.mjs?v=20261218-3';
 import { connectSupabase, inviteLeaguePlayer, queryHistory, queryLeague } from './supabase.mjs?v=20261211-4';
 import { createCommunity } from './community.mjs?v=20261215-4';
+import { createExtraRound, EXTRA_ROUND_DAY } from './extra-round.mjs';
 
 const icons = {
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
@@ -68,6 +69,7 @@ let dailyEvolutionMetric = 'position';
 const dailyEvolutionCache = new WeakMap();
 const accordions = new Map();
 const pastedResults = new WeakMap();
+const extraRound = createExtraRound();
 let toastTimer;
 let supabase;
 let session;
@@ -448,6 +450,7 @@ function todayView() {
   const zones = hasStandings && !partialRanking && (see || state.dailyPreview) ? monthlyZones(data, month, day) : null;
   return `<div class="today-period">${calendarControls('day', day <= firstDailyDate(), today)}</div>
     <div class="today-entry">${personal}${today ? pasteCard(day, group, attempt) : ''}
+      ${today && day === EXTRA_ROUND_DAY && attempt ? '<button class="button extra-round-trigger" type="button" data-extra-round hidden>Completar ronda</button>' : ''}
       ${canEnterWord ? `<details class="panel info today-word-entry"><summary>Registrar la palabra</summary>${wordForm('today-word-form', day)}</details>` : ''}
     </div>
     <section class="today-ranking" aria-labelledby="day-ranking">
@@ -1293,6 +1296,13 @@ function restoreNavigation(entry, top = true) {
   if (current === 'admin' && state.admin) void refreshPlayerAccess();
 }
 
+function syncExtraRound(autoOpen) {
+  const player = state?.clock.day === EXTRA_ROUND_DAY && readResult(state, state.player, EXTRA_ROUND_DAY)
+    ? session?.user.id
+    : null;
+  extraRound.sync({ player, autoOpen });
+}
+
 function render({ top = false, focus } = {}) {
   if (current === 'admin' && !state.admin) {
     current = 'hoy';
@@ -1311,6 +1321,7 @@ function render({ top = false, focus } = {}) {
   } else if (focus) {
     main.querySelector(focus)?.focus({ preventScroll: true });
   }
+  syncExtraRound(current === 'hoy' && selectedDay === state.clock.day);
 }
 
 function jump(view, recordSameView = false, previous = navigationSnapshot()) {
@@ -1731,6 +1742,7 @@ main.addEventListener('submit', async (event) => {
       } else {
         render({ focus: '[data-paste-result]' });
       }
+      if (day === EXTRA_ROUND_DAY) syncExtraRound(true);
       message('Resultado ' + attempt + '/6 guardado.');
     } else if (current === 'admin' && form.dataset.inviteMode) {
       const mode = form.dataset.inviteMode;
@@ -1798,6 +1810,7 @@ function openRecoveryDialog(menu) {
 }
 
 function renderAccess(error = '', loading = false, { recover = false, email = '' } = {}) {
+  extraRound.sync();
   community.resetViewer();
   navigation.hidden = true;
   navigation.innerHTML = '';
