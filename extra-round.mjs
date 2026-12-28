@@ -6,6 +6,7 @@ const letters = Array.from(solution);
 const isVowel = (letter) => 'AEIOU'.includes(letter);
 const consonants = letters.filter((letter) => !isVowel(letter));
 const storagePrefix = 'la-palabrita-extra-round:' + EXTRA_ROUND_DAY + ':';
+const blankProgress = () => ({ entries: consonants.map(() => ''), solved: false });
 
 function readConsonant(value) {
   return value.normalize('NFC').toUpperCase().match(/[B-DF-HJ-NP-TV-ZÑ]/u)?.[0] ?? '';
@@ -155,7 +156,7 @@ export function createExtraRound() {
     if (!owner || expired || (!test && progress.solved)) return;
     if (!test && panel && !panel.hidden) return;
     if (!panel) createPanel();
-    if (test) practice = { entries: consonants.map(() => ''), solved: false };
+    if (test) practice = blankProgress();
     const active = practice ?? progress;
     title.textContent = 'Te falta completar esta ronda';
     title.classList.remove('extra-round-reveal');
@@ -201,8 +202,27 @@ export function createExtraRound() {
       testTrigger.hidden = !owner || !tester;
       testTrigger.onclick = () => show(true);
     }
+    const resetTrigger = document.querySelector('[data-extra-round-reset]');
+    const status = document.querySelector('[data-extra-round-status]');
+    const canReset = Boolean(owner && player && tester);
+    if (resetTrigger) resetTrigger.hidden = !canReset;
+    if (status) {
+      status.hidden = !canReset;
+      if (canReset) status.textContent = progress.solved
+        ? 'Ronda completada en este navegador.'
+        : 'Ronda pendiente en este navegador.';
+    }
     if (owner && player && autoOpen && (resume || !openedAutomatically)) show();
   }
 
-  return { sync };
+  function reset() {
+    if (!owner || expired) return false;
+    hide();
+    progress = blankProgress();
+    openedAutomatically = false;
+    save();
+    return true;
+  }
+
+  return { sync, reset };
 }

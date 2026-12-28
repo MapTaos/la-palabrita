@@ -6,7 +6,7 @@ import {
 } from './league.mjs?v=20261218-3';
 import { connectSupabase, inviteLeaguePlayer, queryHistory, queryLeague } from './supabase.mjs?v=20261211-4';
 import { createCommunity } from './community.mjs?v=20261215-4';
-import { createExtraRound, EXTRA_ROUND_DAY } from './extra-round.mjs?v=20261228-5';
+import { createExtraRound, EXTRA_ROUND_DAY } from './extra-round.mjs?v=20261228-6';
 
 const icons = {
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
@@ -1232,7 +1232,10 @@ function adminView() {
     <h1>Administración</h1>
     <div class="actions"><button class="button community-control" type="button" data-open-community="reports"
       data-community-label="Problemas y sugerencias">Problemas y sugerencias${communityBadge('reports')}</button>
-      ${day === EXTRA_ROUND_DAY ? '<button class="button" type="button" data-extra-round-test hidden>Probar ronda</button>' : ''}</div></header>
+      ${day === EXTRA_ROUND_DAY ? '<button class="button" type="button" data-extra-round-test hidden>Probar ronda</button>' +
+        '<button class="button" type="button" data-extra-round-reset hidden>Reactivar mi ronda</button>' : ''}</div>
+    ${day === EXTRA_ROUND_DAY ? '<p class="muted" data-extra-round-status hidden></p>' : ''}
+    </header>
     <div class="admin-grid">
       <section class="panel card" aria-labelledby="word-form-title">
         <div class="card-top"><div class="card-title">${icon('grid')}<h2 id="word-form-title" tabindex="-1">Palabra del día</h2></div><span class="pill">#${gameNumber(day)}</span></div>
@@ -1367,6 +1370,14 @@ document.addEventListener('click', async (event) => {
     return;
   }
   if (!target) return;
+  if (target.hasAttribute('data-extra-round-reset')) {
+    if (current === 'admin' && state?.admin && state.clock.day === EXTRA_ROUND_DAY &&
+        readResult(state, state.player, EXTRA_ROUND_DAY) && extraRound.reset()) {
+      selectedDay = state.clock.day;
+      jump('hoy');
+    }
+    return;
+  }
   if (target.dataset.openCommunity && state && session) {
     const trigger = menu?.contains(target) ? menu.querySelector('summary') : target;
     if (menu) menu.open = false;
