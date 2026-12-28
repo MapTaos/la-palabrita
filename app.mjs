@@ -6,7 +6,7 @@ import {
 } from './league.mjs?v=20261218-3';
 import { connectSupabase, inviteLeaguePlayer, queryHistory, queryLeague } from './supabase.mjs?v=20261211-4';
 import { createCommunity } from './community.mjs?v=20261215-4';
-import { createExtraRound, EXTRA_ROUND_DAY } from './extra-round.mjs?v=20261228-4';
+import { createExtraRound, EXTRA_ROUND_DAY } from './extra-round.mjs?v=20261228-5';
 
 const icons = {
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
@@ -86,7 +86,7 @@ const community = createCommunity({
   request: (operation, args) => queryLeague(supabase, operation, args),
   onStatus: updateCommunityBadges,
   canOpenNotice: () => !working && !document.hidden && !document.querySelector(
-    'dialog[open], #result-form:not([hidden]), #main :is(input, textarea):focus'),
+    'dialog[open], .extra-round:not([hidden]), #result-form:not([hidden]), #main :is(input, textarea):focus'),
   notify: message,
   escape
 });
@@ -1231,7 +1231,8 @@ function adminView() {
     <div class="context-line">${icon('settings')} Acceso del propietario</div>
     <h1>Administración</h1>
     <div class="actions"><button class="button community-control" type="button" data-open-community="reports"
-      data-community-label="Problemas y sugerencias">Problemas y sugerencias${communityBadge('reports')}</button></div></header>
+      data-community-label="Problemas y sugerencias">Problemas y sugerencias${communityBadge('reports')}</button>
+      ${day === EXTRA_ROUND_DAY ? '<button class="button" type="button" data-extra-round-test hidden>Probar ronda</button>' : ''}</div></header>
     <div class="admin-grid">
       <section class="panel card" aria-labelledby="word-form-title">
         <div class="card-top"><div class="card-title">${icon('grid')}<h2 id="word-form-title" tabindex="-1">Palabra del día</h2></div><span class="pill">#${gameNumber(day)}</span></div>
@@ -1297,10 +1298,10 @@ function restoreNavigation(entry, top = true) {
 }
 
 function syncExtraRound(options) {
-  const player = state?.clock.day === EXTRA_ROUND_DAY && readResult(state, state.player, EXTRA_ROUND_DAY)
-    ? session?.user.id
-    : null;
-  extraRound.sync({ player, ...options });
+  const active = state?.clock.day === EXTRA_ROUND_DAY;
+  const accountId = session?.user.id ?? null;
+  const player = active && readResult(state, state.player, EXTRA_ROUND_DAY) ? accountId : null;
+  extraRound.sync({ player, tester: active && state.admin ? accountId : null, ...options });
 }
 
 function render({ top = false, focus } = {}) {

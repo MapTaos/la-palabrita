@@ -1,17 +1,11 @@
 export const EXTRA_ROUND_DAY = '2026-12-28';
 
-const startsAt = Date.parse(EXTRA_ROUND_DAY + 'T06:00:00+01:00');
 const endsAt = Date.parse('2026-12-29T06:00:00+01:00');
 const solution = 'INOCENTE';
 const letters = Array.from(solution);
 const isVowel = (letter) => 'AEIOU'.includes(letter);
 const consonants = letters.filter((letter) => !isVowel(letter));
 const storagePrefix = 'la-palabrita-extra-round:' + EXTRA_ROUND_DAY + ':';
-
-function isOpen() {
-  const now = Date.now();
-  return now >= startsAt && now < endsAt;
-}
 
 function readConsonant(value) {
   return value.normalize('NFC').toUpperCase().match(/[B-DF-HJ-NP-TV-ZÑ]/u)?.[0] ?? '';
@@ -44,17 +38,26 @@ function boardMarkup() {
 export function createExtraRound() {
   let owner = null;
   let openedAutomatically = false;
+  let expired = false;
   let expiryTimer;
   let progress;
-  let dialog;
+  let practice;
+  let panel;
   let form;
   let fields;
   let title;
   let finish;
   let feedback;
   let trigger;
+  let testTrigger;
+
+  function hide() {
+    if (panel) panel.hidden = true;
+    practice = null;
+  }
 
   function save() {
+    if (practice) return;
     try {
       localStorage.setItem(storagePrefix + owner, JSON.stringify(progress));
     } catch {
@@ -63,7 +66,8 @@ export function createExtraRound() {
   }
 
   function readEntries() {
-    progress.entries = fields.map((field) => {
+    const active = practice ?? progress;
+    active.entries = fields.map((field) => {
       const letter = readConsonant(field.value);
       if (field.value !== letter) field.value = letter;
       return letter;
@@ -75,28 +79,26 @@ export function createExtraRound() {
     title.classList.add('extra-round-reveal');
     form.hidden = true;
     finish.hidden = false;
-    if (trigger) trigger.hidden = true;
+    if (!practice && trigger) trigger.hidden = true;
     title.focus();
   }
 
   function checkRound(event) {
     event.preventDefault();
-    if (!isOpen()) {
-      sync();
-      return;
-    }
+    if (!owner || expired) return;
     readEntries();
-    const empty = progress.entries.indexOf('');
+    const active = practice ?? progress;
+    const empty = active.entries.indexOf('');
     if (empty !== -1) {
       feedback.textContent = 'Completa las cuatro casillas con consonantes.';
       fields[empty].focus();
     } else {
-      progress.solved = progress.entries.every((letter, index) => letter === consonants[index]);
-      if (progress.solved) {
+      active.solved = active.entries.every((letter, index) => letter === consonants[index]);
+      if (active.solved) {
         showFinish();
       } else {
         fields.forEach((field, index) => {
-          const correct = progress.entries[index] === consonants[index];
+          const correct = active.entries[index] === consonants[index];
           field.dataset.checked = correct ? 'correct' : 'incorrect';
           field.setAttribute('aria-invalid', String(!correct));
         });
@@ -106,12 +108,12 @@ export function createExtraRound() {
     save();
   }
 
-  function createDialog() {
-    dialog = document.createElement('dialog');
-    dialog.className = 'panel extra-round';
-    dialog.setAttribute('aria-labelledby', 'extra-round-title');
-    dialog.innerHTML = `
-      <button class="button button-icon extra-round-close" type="button" aria-label="Cerrar ronda" autofocus>×</button>
+  function createPanel() {
+    panel = document.createElement('section');
+    panel.className = 'panel extra-round';
+    panel.setAttribute('aria-labelledby', 'extra-round-title');
+    panel.innerHTML = `
+      <button class="button button-icon extra-round-close" type="button" aria-label="Cerrar ronda">×</button>
       <h2 id="extra-round-title" tabindex="-1">Te falta completar esta ronda</h2>
       <form class="extra-guess-form">
         <p>Escribe una consonante en cada casilla vacía.</p>
@@ -123,14 +125,14 @@ export function createExtraRound() {
         <p>Tu resultado de hoy ya está guardado.</p>
         <button class="button button-primary" type="button">Volver a la liga</button>
       </div>`;
-    document.body.append(dialog);
-    title = dialog.querySelector('h2');
-    form = dialog.querySelector('form');
+    document.getElementById('main').before(panel);
+    title = panel.querySelector('h2');
+    form = panel.querySelector('form');
     fields = Array.from(form.querySelectorAll('input'));
-    finish = dialog.querySelector('.extra-round-finish');
+    finish = panel.querySelector('.extra-round-finish');
     feedback = form.querySelector('[role=status]');
-    dialog.querySelector('.extra-round-close').onclick = () => dialog.close();
-    finish.querySelector('button').onclick = () => dialog.close();
+    panel.querySelector('.extra-round-close').onclick = hide;
+    finish.querySelector('button').onclick = hide;
     fields.forEach((field, index) => {
       const update = () => {
         readEntries();
@@ -149,41 +151,57 @@ export function createExtraRound() {
     form.addEventListener('submit', checkRound);
   }
 
-  function show() {
-    if (document.hidden || !isOpen() || !owner || progress.solved || document.querySelector('dialog[open]')) return;
-    if (!dialog) createDialog();
+  function show(test = false) {
+    if (!owner || expired || (!test && progress.solved)) return;
+    if (!test && panel && !panel.hidden) return;
+    if (!panel) createPanel();
+    if (test) practice = { entries: consonants.map(() => ''), solved: false };
+    const active = practice ?? progress;
     title.textContent = 'Te falta completar esta ronda';
     title.classList.remove('extra-round-reveal');
     finish.hidden = true;
+    finish.querySelector('p').textContent = test ? 'Prueba completada.' : 'Tu resultado de hoy ya está guardado.';
     form.hidden = false;
     feedback.textContent = '';
     fields.forEach((field, index) => {
-      field.value = progress.entries[index];
+      field.value = active.entries[index];
       delete field.dataset.checked;
       field.removeAttribute('aria-invalid');
     });
-    dialog.showModal();
-    openedAutomatically = true;
+    panel.hidden = false;
+    if (!test) openedAutomatically = true;
+    panel.scrollIntoView({ block: 'nearest' });
   }
 
-  function sync({ player = null, autoOpen = false, resume = false } = {}) {
-    const nextOwner = isOpen() ? player : null;
+  function sync({ player = null, tester = null, autoOpen = false, resume = false } = {}) {
+    const nextOwner = expired ? null : player ?? tester;
     if (owner !== nextOwner) {
-      dialog?.close();
+      hide();
       clearTimeout(expiryTimer);
       owner = nextOwner;
       openedAutomatically = false;
       if (owner) {
         progress = readProgress(storagePrefix + owner);
-        expiryTimer = setTimeout(() => sync(), Math.max(0, endsAt - Date.now()));
+        const remaining = endsAt - Date.now();
+        if (remaining > 0 && remaining <= 86_400_000) {
+          expiryTimer = setTimeout(() => {
+            expired = true;
+            sync();
+          }, remaining);
+        }
       }
     }
     trigger = document.querySelector('[data-extra-round]');
     if (trigger) {
-      trigger.hidden = !owner || progress.solved;
-      trigger.onclick = show;
+      trigger.hidden = !owner || !player || progress.solved;
+      trigger.onclick = () => show();
     }
-    if (owner && autoOpen && (resume || !openedAutomatically)) show();
+    testTrigger = document.querySelector('[data-extra-round-test]');
+    if (testTrigger) {
+      testTrigger.hidden = !owner || !tester;
+      testTrigger.onclick = () => show(true);
+    }
+    if (owner && player && autoOpen && (resume || !openedAutomatically)) show();
   }
 
   return { sync };

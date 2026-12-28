@@ -708,15 +708,13 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .community-messages li div { display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
 
 .extra-round {
+  position: relative;
   width: min(460px, calc(100% - 24px));
-  max-height: 90dvh;
-  margin: auto;
+  margin: 12px auto 0;
   padding: clamp(14px, 4vw, 24px);
-  overflow: auto;
   color: var(--text);
   text-align: center;
 }
-.extra-round::backdrop { background: #0b0f18bf; }
 .extra-round-close { position: absolute; inset: 9px 9px auto auto; }
 .extra-round h2 { margin: 34px 0 15px; font-size: clamp(1.25rem, 5vw, 1.65rem); }
 .extra-round h2.extra-round-reveal { font-size: clamp(1.9rem, 8vw, 3.2rem); color: var(--accent); }
