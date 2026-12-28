@@ -6,7 +6,7 @@ import {
 } from './league.mjs?v=20261218-3';
 import { connectSupabase, inviteLeaguePlayer, queryHistory, queryLeague } from './supabase.mjs?v=20261211-4';
 import { createCommunity } from './community.mjs?v=20261215-4';
-import { createExtraRound, EXTRA_ROUND_DAY } from './extra-round.mjs?v=20261228-3';
+import { createExtraRound, EXTRA_ROUND_DAY } from './extra-round.mjs?v=20261228-4';
 
 const icons = {
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
@@ -1296,11 +1296,11 @@ function restoreNavigation(entry, top = true) {
   if (current === 'admin' && state.admin) void refreshPlayerAccess();
 }
 
-function syncExtraRound(autoOpen) {
+function syncExtraRound(options) {
   const player = state?.clock.day === EXTRA_ROUND_DAY && readResult(state, state.player, EXTRA_ROUND_DAY)
     ? session?.user.id
     : null;
-  extraRound.sync({ player, autoOpen });
+  extraRound.sync({ player, ...options });
 }
 
 function render({ top = false, focus } = {}) {
@@ -1321,7 +1321,7 @@ function render({ top = false, focus } = {}) {
   } else if (focus) {
     main.querySelector(focus)?.focus({ preventScroll: true });
   }
-  syncExtraRound(current === 'hoy' && selectedDay === state.clock.day);
+  syncExtraRound({ autoOpen: current === 'hoy' && selectedDay === state.clock.day });
 }
 
 function jump(view, recordSameView = false, previous = navigationSnapshot()) {
@@ -1742,7 +1742,7 @@ main.addEventListener('submit', async (event) => {
       } else {
         render({ focus: '[data-paste-result]' });
       }
-      if (day === EXTRA_ROUND_DAY) syncExtraRound(true);
+      if (day === EXTRA_ROUND_DAY) syncExtraRound({ autoOpen: true });
       message('Resultado ' + attempt + '/6 guardado.');
     } else if (current === 'admin' && form.dataset.inviteMode) {
       const mode = form.dataset.inviteMode;
@@ -1950,6 +1950,7 @@ async function startConnection() {
       replaceSnapshot(snapshot, archive);
       community.resetViewer(accountId, state.admin);
       restoreNavigation(history.state, false);
+      syncExtraRound({ autoOpen: true });
     }
   } catch (error) {
     renderAccess(error.message);
@@ -2058,7 +2059,7 @@ async function submitInvitation(input) {
   message(result.message ?? messages[result.status] ?? 'Revisa el estado de la ficha.');
 }
 
-async function refreshSnapshot() {
+async function refreshSnapshot({ onResume = false } = {}) {
   const editing = () => main.querySelector(':is(#result-form, #paste-notice):not([hidden]), :is([data-invite-mode], [data-word-form]):focus-within, .recovery-dialog[open]');
   if (document.hidden || !state || !session || working || editing()) return;
   const previous = state;
@@ -2067,15 +2068,25 @@ async function refreshSnapshot() {
     if (!working && state === previous && !editing()) {
       replaceSnapshot(updated);
       render();
+      if (onResume) syncExtraRound({ autoOpen: true });
     }
   } catch {
     // Keep the last confirmed standings visible while offline.
   }
 }
 
+function resumeApp() {
+  if (document.hidden) return;
+  syncExtraRound({ autoOpen: true, resume: true });
+  void refreshSnapshot({ onResume: true });
+}
+
 void startConnection();
-document.addEventListener('visibilitychange', refreshSnapshot);
+document.addEventListener('visibilitychange', resumeApp);
 document.addEventListener('visibilitychange', refreshCommunity);
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted) resumeApp();
+});
 setInterval(() => {
   if (state && galiciaDay() !== state.clock.day) void refreshSnapshot();
   refreshCommunity();

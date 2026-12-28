@@ -150,7 +150,7 @@ export function createExtraRound() {
   }
 
   function show() {
-    if (!isOpen() || !owner || progress.solved || document.querySelector('dialog[open]')) return;
+    if (document.hidden || !isOpen() || !owner || progress.solved || document.querySelector('dialog[open]')) return;
     if (!dialog) createDialog();
     title.textContent = 'Te falta completar esta ronda';
     title.classList.remove('extra-round-reveal');
@@ -166,7 +166,7 @@ export function createExtraRound() {
     openedAutomatically = true;
   }
 
-  function sync({ player = null, autoOpen = false } = {}) {
+  function sync({ player = null, autoOpen = false, resume = false } = {}) {
     const nextOwner = isOpen() ? player : null;
     if (owner !== nextOwner) {
       dialog?.close();
@@ -183,7 +183,7 @@ export function createExtraRound() {
       trigger.hidden = !owner || progress.solved;
       trigger.onclick = show;
     }
-    if (owner && autoOpen && !openedAutomatically) show();
+    if (owner && autoOpen && (resume || !openedAutomatically)) show();
   }
 
   return { sync };
