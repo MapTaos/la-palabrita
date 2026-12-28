@@ -6,7 +6,7 @@ import {
 } from './league.mjs?v=20261218-3';
 import { connectSupabase, inviteLeaguePlayer, queryHistory, queryLeague } from './supabase.mjs?v=20261211-4';
 import { createCommunity } from './community.mjs?v=20261215-4';
-import { createExtraRound, EXTRA_ROUND_DAY } from './extra-round.mjs?v=20261228-2';
+import { createExtraRound, EXTRA_ROUND_DAY } from './extra-round.mjs?v=20261228-3';
 
 const icons = {
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
