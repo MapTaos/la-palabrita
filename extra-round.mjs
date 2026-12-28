@@ -66,6 +66,7 @@ export function createExtraRound() {
   let title;
   let finish;
   let feedback;
+  let error;
   let trigger;
 
   function solved() {
@@ -82,8 +83,15 @@ export function createExtraRound() {
 
   function updateDraft() {
     draft.innerHTML = tiles(progress.draft);
-    input.value = progress.draft;
-    form.querySelector('[type=submit]').disabled = progress.draft.length !== length;
+    if (input.value !== progress.draft) input.value = progress.draft;
+    input.removeAttribute('aria-invalid');
+    error.hidden = true;
+  }
+
+  function readDraft() {
+    progress.draft = cleanGuess(input.value);
+    updateDraft();
+    save();
   }
 
   function addGuess(guess) {
@@ -119,11 +127,15 @@ export function createExtraRound() {
       <h2 id="extra-round-title" tabindex="-1">Te falta completar esta ronda</h2>
       <ol class="extra-board" aria-label="Intentos anteriores"></ol>
       <form class="extra-guess-form">
-        <div class="extra-tiles" aria-hidden="true"></div>
-        <label class="sr-only" for="extra-guess">Palabra de ocho letras</label>
-        <input class="field-input" type="text" id="extra-guess" maxlength="${length}" placeholder="Escribe ocho letras"
-          autocapitalize="characters" autocomplete="off" spellcheck="false" enterkeyhint="go">
-        <button class="button button-primary" type="submit" disabled>Comprobar</button>
+        <label for="extra-guess">
+          <span class="sr-only">Palabra de ocho letras</span>
+          <span class="extra-tiles" aria-hidden="true"></span>
+        </label>
+        <input class="field-input" type="text" id="extra-guess" placeholder="Escribe ocho letras"
+          autocapitalize="characters" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="go"
+          aria-describedby="extra-guess-error">
+        <p class="form-error" id="extra-guess-error" role="alert" hidden>Escribe ocho letras para comprobar el intento.</p>
+        <button class="button button-primary" type="submit">Comprobar</button>
       </form>
       <p class="sr-only" role="status"></p>
       <div class="extra-round-finish" hidden>
@@ -138,14 +150,13 @@ export function createExtraRound() {
     draft = form.querySelector('.extra-tiles');
     finish = dialog.querySelector('.extra-round-finish');
     feedback = dialog.querySelector('[role=status]');
+    error = form.querySelector('[role=alert]');
     dialog.querySelector('.extra-round-close').onclick = () => dialog.close();
     finish.querySelector('button').onclick = () => dialog.close();
     input.addEventListener('input', (event) => {
-      if (event.isComposing) return;
-      progress.draft = cleanGuess(input.value);
-      updateDraft();
-      save();
+      if (!event.isComposing) readDraft();
     });
+    input.addEventListener('compositionend', readDraft);
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       if (!isOpen()) {
@@ -153,7 +164,14 @@ export function createExtraRound() {
         return;
       }
       const guess = cleanGuess(input.value);
-      if (guess.length !== length || solved()) return;
+      if (solved()) return;
+      if (guess.length !== length) {
+        readDraft();
+        input.setAttribute('aria-invalid', 'true');
+        error.hidden = false;
+        input.focus();
+        return;
+      }
       progress.guesses.push(guess);
       progress.draft = '';
       save();
