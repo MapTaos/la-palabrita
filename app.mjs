@@ -757,15 +757,18 @@ function chartMarker({ id, group, x, y, month, day, value, color = playerColor(i
   </g>`;
 }
 
-function chartDetails(series, metric) {
-  const legends = series.map(({ id, color = playerColor(id), points }) => {
+function chartDetails(series, metric, showGroups = false) {
+  const legends = series.map(({ id, color = playerColor(id), points, group }) => {
     const name = playerName(id);
-    if (!metric) return `<span><i style="--color:${color}"></i>${name}</span>`;
+    const lastGroup = showGroups ? group ?? points.findLast(Boolean)?.group : null;
+    const label = lastGroup ? `<span class="legend-name">${name}
+      <small class="legend-group" data-group="${lastGroup}" title="Grupo del último dato visible">G${lastGroup}</small></span>` : name;
+    if (!metric) return `<span><i style="--color:${color}"></i>${label}</span>`;
     const values = points.filter(Boolean).map((point) => point[metric]);
     const mean = values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
     const ranks = metric === 'overallPosition';
     const value = averageLabel(mean) + (ranks && mean !== null ? 'º' : '');
-    return `<span><i style="--color:${color}"></i><span class="legend-player">${name}
+    return `<span><i style="--color:${color}"></i><span class="legend-player">${label}
       <small class="legend-average">${ranks ? 'Puesto medio' : 'Media de puntos'} ${value}</small></span></span>`;
   });
   return `<p class="chart-selection" role="status" hidden></p>
@@ -818,9 +821,47 @@ function monthlyAverageScale(series) {
   return { lower, upper, ticks };
 }
 
-function chartView(months, series, now, groupSizes, overallMax, scoring) {
+function cumulativeGroupSizes(groups) {
+  let total = 0;
+  return groups.map((group) => total += group.length);
+}
+
+function chartGroupBands(boundaries, { x, y, left, right, top, bottom, size }) {
+  const edge = (index) => index === 0 ? left : index === boundaries.length ? right : (x(index - 1) + x(index)) / 2;
+  const limit = (rank) => rank === 0 ? top : rank === size ? bottom : y(rank + .5);
+  return `<g class="chart-rank-groups" role="group" aria-label="Grupos de la clasificación">${GROUP_SIZES.map((_, group) => {
+    const spans = [];
+    boundaries.forEach((limits, index) => {
+      const before = limits[group - 1] ?? 0;
+      const last = limits[group];
+      if (!(last > before)) return;
+      const previous = spans.at(-1);
+      if (previous?.end === index && previous.before === before && previous.last === last) {
+        previous.end++;
+      } else {
+        spans.push({ start: index, end: index + 1, before, last });
+      }
+    });
+    if (!spans.length) return '';
+    const { before, last } = spans[0];
+    const middle = (limit(before) + limit(last)) / 2;
+    return `<g data-group="${group + 1}">
+      ${spans.map(({ start, end, before, last }) => {
+        const from = edge(start);
+        const to = edge(end);
+        const upper = limit(before);
+        const lower = limit(last);
+        return `<rect class="chart-rank-band" x="${from}" y="${upper}" width="${to - from}" height="${lower - upper}"/>
+          <line class="chart-rank-divider" x1="${from}" x2="${to}" y1="${lower}" y2="${lower}"/>`;
+      }).join('')}
+      <text class="chart-group" x="${left - 5}" y="${middle + 4}" text-anchor="end">G${group + 1}</text>
+    </g>`;
+  }).join('')}</g>`;
+}
+
+function chartView(months, series, now, { groupSizes, overallMax, boundaries, scoring }) {
   if (!series.length) return '<p class="empty">Selecciona al menos un jugador para ver su evolución.</p>';
-  const details = chartDetails(series, scoring ? 'average' : 'overallPosition');
+  const details = chartDetails(series, scoring ? 'average' : 'overallPosition', scoring);
   const scale = scoring ? monthlyAverageScale(series) : null;
   if (scoring && !scale) return '<p class="empty">No hay medias mensuales visibles para esta selección.</p>' + details;
   const width = Math.max(390, Math.round(main.clientWidth * 390 / 650));
@@ -848,7 +889,8 @@ function chartView(months, series, now, groupSizes, overallMax, scoring) {
     : overallMax ? [1, ...Array.from({ length: Math.floor(overallMax / 10) }, (_, index) => 10 * (index + 1))]
       .map((rank) => ({ line: y({ overallPosition: rank }), label: rank + 'º' })) : [];
   const label = scoring ? 'Evolución mensual de la media ponderada.'
-    : overallMax ? 'Evolución del puesto general por mes.' : 'Evolución de G1 a G4. El eje indica el puesto dentro de cada grupo.';
+    : boundaries ? 'Evolución del puesto general por mes con la división entre grupos.'
+      : overallMax ? 'Evolución del puesto general por mes.' : 'Evolución de G1 a G4. El eje indica el puesto dentro de cada grupo.';
   const currentIndex = months.indexOf(now);
   const traces = series.map(({ id, points }) => {
     const color = playerColor(id);
@@ -857,14 +899,18 @@ function chartView(months, series, now, groupSizes, overallMax, scoring) {
     const markers = points.map((point, index) => {
       if (!point) return '';
       const month = capitalize(monthLabel(months[index]));
-      const value = scoring ? averageLabel(point.average) : point.overallPosition + 'º/G' + point.group;
+      const value = scoring
+        ? averageLabel(point.average) + (point.group ? ' · G' + point.group : '')
+        : point.overallPosition + 'º/G' + point.group;
       return chartMarker({ id, group: point.group, x: x(index), y: y(point), month, value, hitRadius });
     }).join('');
     return segments + markers;
   }).join('');
   return `<div class="monthly-evolution-fit">
     <svg class="chart monthly-evolution-chart" viewBox="0 0 ${width} ${height}" role="group" aria-label="${label}">
-      ${ticks.length ? ticks.map(({ line, label }) => `<line class="archive-gridline" x1="${left}" y1="${line}" x2="${width - right}" y2="${line}"/>
+      ${boundaries ? chartGroupBands(boundaries, {
+        x, y: (rank) => y({ overallPosition: rank }), left, right: width - right, top, bottom: height - bottom, size: overallMax
+      }) : ticks.length ? ticks.map(({ line, label }) => `<line class="archive-gridline" x1="${left}" y1="${line}" x2="${width - right}" y2="${line}"/>
         <text x="${left - 4}" y="${line + 4}" text-anchor="end">${label}</text>`).join('') : groupSizes.map((size, index) => {
         const group = index + 1;
         const laneTop = top + index * laneHeight;
@@ -903,7 +949,7 @@ function dailyEvolutionData(month) {
   return data;
 }
 
-function dailyChart(days, series, group, size, scoring) {
+function dailyChart(days, series, group, size, scoring, boundaries) {
   if (!selectedPlayers.size) return '<p class="empty">Selecciona al menos un jugador para ver su evolución.</p>';
   if (!series.length) return scoring
     ? '<p class="empty">No hay puntuaciones diarias visibles para esta selección.</p>'
@@ -939,7 +985,7 @@ function dailyChart(days, series, group, size, scoring) {
     return segments + markers;
   }).join('');
   const currentIndex = days.indexOf(state.clock.day);
-  const axisTitle = scoring ? 'Puntos diarios' : group ? 'Puesto diario dentro del grupo' : 'Puesto general por día';
+  const axisTitle = scoring ? 'Puntos diarios' : group ? 'Puesto diario dentro del grupo' : 'Puesto general por día con la división entre grupos';
   return `<div class="daily-evolution-fit">
     ${zones.length ? `<div class="daily-zone-key" role="group" aria-label="Zonas de la clasificación">
       ${zones.map(({ type, label }) => `<span data-month-zone="${type}">${label}</span>`).join('')}
@@ -954,7 +1000,8 @@ function dailyChart(days, series, group, size, scoring) {
           y="${boundary(first - 1)}" width="${plotWidth}" height="${boundary(last) - boundary(first - 1)}"/>`).join('')}
       </g>` : ''}
       <rect class="daily-chart-outline" x="${left}" y="${top}" width="${plotWidth}" height="${bottom - top}" rx="5"/>
-      ${Array.from({ length: size }, (_, index) => index + 1)
+      ${boundaries ? chartGroupBands(boundaries, { x, y, left, right: width - right, top, bottom, size })
+        : Array.from({ length: size }, (_, index) => index + 1)
         .filter((position) => size <= 10 || position === 1 || position === size || position % Math.ceil(size / 9) === 0)
         .map((position) => `<line class="archive-gridline" x1="${left}" y1="${y(position)}" x2="${width - right}" y2="${y(position)}"/>
           <text x="${left - 5}" y="${y(position) + 4}" text-anchor="end">${scoring ? resultColumns[position - 1] : position + 'º'}</text>`).join('')}
@@ -966,7 +1013,7 @@ function dailyChart(days, series, group, size, scoring) {
         return `<text x="${x(index)}" y="${bottom + 19}" text-anchor="middle">${number}</text>`;
       }).join('')}
     </svg>
-    ${chartDetails(series)}
+    ${chartDetails(series, null, scoring)}
   </div>`;
 }
 
@@ -979,6 +1026,10 @@ function dailyEvolutionView(now) {
   const selectedGroups = new Set(selected.map((id) => groupByPlayer.get(id)));
   const group = selectedGroups.size === 1 ? selectedGroups.values().next().value : 0;
   const chartSize = scoring ? resultColumns.length : group ? groups[group - 1].length : groupByPlayer.size;
+  const lastSnapshot = snapshots.findLast(Boolean);
+  const boundaries = !scoring && selectedGroups.size > 1
+    ? snapshots.map((snapshot) => cumulativeGroupSizes((snapshot ?? lastSnapshot).groups))
+    : null;
   const series = selected.map((id) => {
     const playerGroup = groupByPlayer.get(id);
     return {
@@ -1014,7 +1065,7 @@ function dailyEvolutionView(now) {
       <button class="button" type="button" aria-pressed="${!scoring}" data-daily-metric="position">Puesto</button>
       <button class="button" type="button" aria-pressed="${scoring}" data-daily-metric="score">Puntos</button>
     </div>
-    ${dailyChart(days, series, group, chartSize, scoring)}
+    ${dailyChart(days, series, group, chartSize, scoring, boundaries)}
   </section>`;
 }
 
@@ -1087,7 +1138,14 @@ function evolutionView() {
     })
   }));
   const groupSizes = GROUP_SIZES.map((size, index) => Math.max(size, ...monthly.map(({ ranked }) => ranked[index]?.length ?? 0)));
-  const overallMax = monthly.some(({ archived }) => archived)
+  const groupsShown = new Set(series.flatMap(({ points }) => points.filter(Boolean).map(({ group }) => group)));
+  const boundaries = !scoring && groupsShown.size > 1 ? monthly.map(({ ranked, archived }, index) => {
+    if (!archived) return cumulativeGroupSizes(ranked);
+    const lastPosition = Math.max(0, ...ranked[0].map(({ overallPosition }) => overallPosition ?? 0));
+    return historicalBoundaries(months[index]).map((end) => Math.min(end, lastPosition));
+  }) : null;
+  const overallMax = boundaries ? Math.max(2, ...boundaries.map((ends) => ends.at(-1)))
+    : monthly.some(({ archived }) => archived)
     ? Math.max(10, ...snapshots.flatMap((snapshot) => [...snapshot.values()].map(({ overallPosition }) => overallPosition ?? 0)))
     : null;
   return `<header class="page-head head-split">
@@ -1100,7 +1158,7 @@ function evolutionView() {
         <button class="button" type="button" aria-pressed="${!scoring}" data-monthly-metric="position">Puesto</button>
         <button class="button" type="button" aria-pressed="${scoring}" data-monthly-metric="score">Puntos</button>
       </div>
-      ${chartView(months, series, now, groupSizes, overallMax, scoring)}
+      ${chartView(months, series, now, { groupSizes, overallMax, boundaries, scoring })}
     </section>
     ${evolutionPlayerPicker()}
     ${dailyEvolutionView(now)}
