@@ -929,9 +929,8 @@ function dailyChart(days, series, group, size, scoring) {
     const segments = points.map((point, index) => {
       const previous = points[index - 1];
       if (!point || !previous) return '';
-      const dashed = scoring || point.provisional || previous.provisional;
       return `<line x1="${x(index - 1)}" y1="${y(previous.level)}" x2="${x(index)}" y2="${y(point.level)}"
-        style="stroke:${color}" stroke-width="${dashed ? 1.4 : 2.3}" ${dashed ? 'stroke-dasharray="4 3"' : ''}/>`;
+        style="stroke:${color}" stroke-width="1.4"${scoring ? ' stroke-dasharray="4 3"' : ''}/>`;
     }).join('');
     const markers = points.map((point, index) => {
       if (!point) return '';
@@ -999,7 +998,7 @@ function dailyEvolutionView(now) {
         const provisional = row.provisionalPosition != null || day === state.clock.day;
         const value = overall + 'º/G' + playerGroup + (position === overall ? '' : ' · ' + position + 'º del grupo')
           + (provisional ? ' · Provisional' : '');
-        return { level: group ? position : overall, value, provisional };
+        return { level: group ? position : overall, value };
       })
     };
   }).filter(({ points }) => points.some(Boolean));
