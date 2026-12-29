@@ -1093,7 +1093,6 @@ function evolutionView() {
   return `<header class="page-head head-split">
     <div><h1>Evolución</h1><p>El grupo y el puesto que ocupó cada jugador mes a mes. El mes en curso es provisional.</p></div>
     <div class="head-aside">${calendarControls('evolution', evolutionEnd === first, evolutionEnd === now)}</div></header>
-    ${evolutionPlayerPicker()}
     <section class="panel card" aria-labelledby="evolution-players" data-evolution-chart>
       <div class="chart-options"><h2 id="evolution-players">${scoring ? 'Puntos por mes' : 'Puestos por mes'}</h2>
       ${rangeButtons('chart')}</div>
@@ -1103,6 +1102,7 @@ function evolutionView() {
       </div>
       ${chartView(months, series, now, groupSizes, overallMax, scoring)}
     </section>
+    ${evolutionPlayerPicker()}
     ${dailyEvolutionView(now)}
     ${evolutionTable(months, snapshots, now)}`;
 }
@@ -1312,6 +1312,15 @@ function render({ top = false, focus } = {}) {
   }
 }
 
+function renderEvolutionPicker(control, focus) {
+  const previousTop = control.closest('#evolution-player-picker').getBoundingClientRect().top;
+  const listScroll = control.closest('.player-filters')?.scrollTop ?? 0;
+  render({ focus });
+  const picker = main.querySelector('#evolution-player-picker');
+  picker.querySelector('.player-filters').scrollTop = listScroll;
+  window.scrollBy({ top: picker.getBoundingClientRect().top - previousTop, behavior: 'instant' });
+}
+
 function jump(view, recordSameView = false, previous = navigationSnapshot()) {
   if (current !== view || recordSameView) {
     current = view;
@@ -1428,17 +1437,15 @@ document.addEventListener('click', async (event) => {
   } else if (playerFilter) {
     if (selectedPlayers.has(playerFilter)) selectedPlayers.delete(playerFilter);
     else selectedPlayers.add(playerFilter);
-    const scrollTop = target.closest('.player-filters').scrollTop;
     accordions.set('evolution-player-picker', true);
-    render({ focus: '[data-player-filter="' + playerFilter + '"]' });
-    document.querySelector('#evolution-player-picker .player-filters').scrollTop = scrollTop;
+    renderEvolutionPicker(target, '[data-player-filter="' + playerFilter + '"]');
   } else if (target.hasAttribute('data-clear-players')) {
     selectedPlayers.clear();
-    render({ focus: '#evolution-player-picker summary' });
+    renderEvolutionPicker(target, '#evolution-player-picker summary');
   } else if (playerScope) {
     activeEvolutionPlayersOnly = playerScope === 'active';
     accordions.set('evolution-player-picker', true);
-    render({ focus: '[data-player-scope="' + playerScope + '"]' });
+    renderEvolutionPicker(target, '[data-player-scope="' + playerScope + '"]');
   } else if (dailyMetric) {
     dailyEvolutionMetric = dailyMetric;
     render({ focus: '[data-daily-metric="' + dailyMetric + '"]' });

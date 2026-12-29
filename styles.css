@@ -248,7 +248,7 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .daily-zone-key { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: center; color: var(--muted); font-size: .75rem; }
 .daily-zone-key span { display: inline-flex; align-items: center; gap: 4px; }
 .daily-zone-key span::before { content: ''; width: 10px; height: 8px; border: 1px solid var(--zone-line); border-radius: 3px; background: var(--zone-fill); }
-.evolution-player-picker { margin-bottom: 12px; }
+.evolution-player-picker, .evolution-player-picker + .section { margin-top: 12px; }
 .evolution-player-picker summary { display: flex; align-items: center; gap: 8px; padding: 10px 12px; cursor: pointer; list-style: none; font-weight: 650; }
 .evolution-player-picker summary .pill { margin-inline-start: auto; }
 .evolution-player-picker[open] summary .icon { transform: rotate(180deg); }
