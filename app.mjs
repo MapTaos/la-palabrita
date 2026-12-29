@@ -6,7 +6,6 @@ import {
 } from './league.mjs?v=20261218-3';
 import { connectSupabase, inviteLeaguePlayer, queryHistory, queryLeague } from './supabase.mjs?v=20261211-4';
 import { createCommunity } from './community.mjs?v=20261215-4';
-import { createExtraRound, EXTRA_ROUND_DAY } from './extra-round.mjs?v=20261228-6';
 
 const icons = {
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
@@ -69,7 +68,6 @@ let dailyEvolutionMetric = 'position';
 const dailyEvolutionCache = new WeakMap();
 const accordions = new Map();
 const pastedResults = new WeakMap();
-const extraRound = createExtraRound();
 let toastTimer;
 let supabase;
 let session;
@@ -86,7 +84,7 @@ const community = createCommunity({
   request: (operation, args) => queryLeague(supabase, operation, args),
   onStatus: updateCommunityBadges,
   canOpenNotice: () => !working && !document.hidden && !document.querySelector(
-    'dialog[open], .extra-round:not([hidden]), #result-form:not([hidden]), #main :is(input, textarea):focus'),
+    'dialog[open], #result-form:not([hidden]), #main :is(input, textarea):focus'),
   notify: message,
   escape
 });
@@ -450,7 +448,6 @@ function todayView() {
   const zones = hasStandings && !partialRanking && (see || state.dailyPreview) ? monthlyZones(data, month, day) : null;
   return `<div class="today-period">${calendarControls('day', day <= firstDailyDate(), today)}</div>
     <div class="today-entry">${personal}${today ? pasteCard(day, group, attempt) : ''}
-      ${today && day === EXTRA_ROUND_DAY && attempt ? '<button class="button extra-round-trigger" type="button" data-extra-round hidden>Completar ronda</button>' : ''}
       ${canEnterWord ? `<details class="panel info today-word-entry"><summary>Registrar la palabra</summary>${wordForm('today-word-form', day)}</details>` : ''}
     </div>
     <section class="today-ranking" aria-labelledby="day-ranking">
@@ -1231,11 +1228,7 @@ function adminView() {
     <div class="context-line">${icon('settings')} Acceso del propietario</div>
     <h1>Administración</h1>
     <div class="actions"><button class="button community-control" type="button" data-open-community="reports"
-      data-community-label="Problemas y sugerencias">Problemas y sugerencias${communityBadge('reports')}</button>
-      ${day === EXTRA_ROUND_DAY ? '<button class="button" type="button" data-extra-round-test hidden>Probar ronda</button>' +
-        '<button class="button" type="button" data-extra-round-reset hidden>Reactivar mi ronda</button>' : ''}</div>
-    ${day === EXTRA_ROUND_DAY ? '<p class="muted" data-extra-round-status hidden></p>' : ''}
-    </header>
+      data-community-label="Problemas y sugerencias">Problemas y sugerencias${communityBadge('reports')}</button></div></header>
     <div class="admin-grid">
       <section class="panel card" aria-labelledby="word-form-title">
         <div class="card-top"><div class="card-title">${icon('grid')}<h2 id="word-form-title" tabindex="-1">Palabra del día</h2></div><span class="pill">#${gameNumber(day)}</span></div>
@@ -1300,13 +1293,6 @@ function restoreNavigation(entry, top = true) {
   if (current === 'admin' && state.admin) void refreshPlayerAccess();
 }
 
-function syncExtraRound(options) {
-  const active = state?.clock.day === EXTRA_ROUND_DAY;
-  const accountId = session?.user.id ?? null;
-  const player = active && readResult(state, state.player, EXTRA_ROUND_DAY) ? accountId : null;
-  extraRound.sync({ player, tester: active && state.admin ? accountId : null, ...options });
-}
-
 function render({ top = false, focus } = {}) {
   if (current === 'admin' && !state.admin) {
     current = 'hoy';
@@ -1325,7 +1311,6 @@ function render({ top = false, focus } = {}) {
   } else if (focus) {
     main.querySelector(focus)?.focus({ preventScroll: true });
   }
-  syncExtraRound({ autoOpen: current === 'hoy' && selectedDay === state.clock.day });
 }
 
 function jump(view, recordSameView = false, previous = navigationSnapshot()) {
@@ -1370,14 +1355,6 @@ document.addEventListener('click', async (event) => {
     return;
   }
   if (!target) return;
-  if (target.hasAttribute('data-extra-round-reset')) {
-    if (current === 'admin' && state?.admin && state.clock.day === EXTRA_ROUND_DAY &&
-        readResult(state, state.player, EXTRA_ROUND_DAY) && extraRound.reset()) {
-      selectedDay = state.clock.day;
-      jump('hoy');
-    }
-    return;
-  }
   if (target.dataset.openCommunity && state && session) {
     const trigger = menu?.contains(target) ? menu.querySelector('summary') : target;
     if (menu) menu.open = false;
@@ -1754,7 +1731,6 @@ main.addEventListener('submit', async (event) => {
       } else {
         render({ focus: '[data-paste-result]' });
       }
-      if (day === EXTRA_ROUND_DAY) syncExtraRound({ autoOpen: true });
       message('Resultado ' + attempt + '/6 guardado.');
     } else if (current === 'admin' && form.dataset.inviteMode) {
       const mode = form.dataset.inviteMode;
@@ -1822,7 +1798,6 @@ function openRecoveryDialog(menu) {
 }
 
 function renderAccess(error = '', loading = false, { recover = false, email = '' } = {}) {
-  extraRound.sync();
   community.resetViewer();
   navigation.hidden = true;
   navigation.innerHTML = '';
@@ -1962,7 +1937,6 @@ async function startConnection() {
       replaceSnapshot(snapshot, archive);
       community.resetViewer(accountId, state.admin);
       restoreNavigation(history.state, false);
-      syncExtraRound({ autoOpen: true });
     }
   } catch (error) {
     renderAccess(error.message);
@@ -2071,7 +2045,7 @@ async function submitInvitation(input) {
   message(result.message ?? messages[result.status] ?? 'Revisa el estado de la ficha.');
 }
 
-async function refreshSnapshot({ onResume = false } = {}) {
+async function refreshSnapshot() {
   const editing = () => main.querySelector(':is(#result-form, #paste-notice):not([hidden]), :is([data-invite-mode], [data-word-form]):focus-within, .recovery-dialog[open]');
   if (document.hidden || !state || !session || working || editing()) return;
   const previous = state;
@@ -2080,25 +2054,15 @@ async function refreshSnapshot({ onResume = false } = {}) {
     if (!working && state === previous && !editing()) {
       replaceSnapshot(updated);
       render();
-      if (onResume) syncExtraRound({ autoOpen: true });
     }
   } catch {
     // Keep the last confirmed standings visible while offline.
   }
 }
 
-function resumeApp() {
-  if (document.hidden) return;
-  syncExtraRound({ autoOpen: true, resume: true });
-  void refreshSnapshot({ onResume: true });
-}
-
 void startConnection();
-document.addEventListener('visibilitychange', resumeApp);
+document.addEventListener('visibilitychange', refreshSnapshot);
 document.addEventListener('visibilitychange', refreshCommunity);
-window.addEventListener('pageshow', (event) => {
-  if (event.persisted) resumeApp();
-});
 setInterval(() => {
   if (state && galiciaDay() !== state.clock.day) void refreshSnapshot();
   refreshCommunity();

@@ -706,37 +706,3 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .community-unread { color: #da9e23; }
 .community-messages li.mine { background: var(--accent-bg); }
 .community-messages li div { display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
-
-.extra-round {
-  position: relative;
-  width: min(460px, calc(100% - 24px));
-  margin: 12px auto 0;
-  padding: clamp(14px, 4vw, 24px);
-  color: var(--text);
-  text-align: center;
-}
-.extra-round-close { position: absolute; inset: 9px 9px auto auto; }
-.extra-round h2 { margin: 34px 0 15px; font-size: clamp(1.25rem, 5vw, 1.65rem); }
-.extra-round h2.extra-round-reveal { font-size: clamp(1.9rem, 8vw, 3.2rem); color: var(--accent); }
-.extra-tiles { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px; }
-.extra-tile {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 1;
-  min-width: 0;
-  border: 1px solid var(--button-line);
-  border-radius: 6px;
-  background: var(--surface-raised);
-  font-size: clamp(1rem, 4.5vw, 1.46rem);
-  font-weight: 800;
-  line-height: 1;
-}
-.extra-vowel { background: var(--accent-bg); color: var(--accent); }
-.extra-consonant { width: 100%; padding: 0; text-align: center; color: var(--text); background: var(--bg); }
-.extra-consonant:focus-visible { outline-offset: 1px; }
-.extra-consonant[data-checked="correct"] { background: #276343; border-color: #3a9465; color: #fff; }
-.extra-consonant[data-checked="incorrect"] { background: #e8c45b; border-color: #e8c45b; color: #271d07; }
-.extra-guess-form { display: grid; gap: 10px; }
-.extra-feedback:empty { display: none; }
-.extra-round-finish { display: grid; gap: 14px; padding-top: 6px; }
-.extra-round-trigger { justify-self: center; }
