@@ -753,7 +753,7 @@ function chartMarker({ id, group, x, y, month, day, value, color = playerColor(i
   return `<g class="chart-marker" role="button" tabindex="0" data-point-player="${id}" data-${day ? 'day' : 'month'}="${date}" data-value="${value}"
     aria-label="${escape(nameOf(id))} · ${date} · ${value}" aria-pressed="false">
     <circle class="chart-hit" cx="${x}" cy="${y}" r="${hitRadius}"/>
-    <circle class="chart-point" data-group="${group}" cx="${x}" cy="${y}" r="${day ? 2 : 1.5}" style="stroke:${color};stroke-width:${day ? 1 : .8}"/>
+    <circle class="chart-point" data-group="${group}" cx="${x}" cy="${y}" r="1.5" style="stroke:${color};stroke-width:.8"/>
   </g>`;
 }
 
@@ -930,7 +930,7 @@ function dailyChart(days, series, group, size, scoring) {
       const previous = points[index - 1];
       if (!point || !previous) return '';
       return `<line x1="${x(index - 1)}" y1="${y(previous.level)}" x2="${x(index)}" y2="${y(point.level)}"
-        style="stroke:${color}" stroke-width="1.4"${scoring ? ' stroke-dasharray="4 3"' : ''}/>`;
+        style="stroke:${color}" stroke-width="1.4"/>`;
     }).join('');
     const markers = points.map((point, index) => {
       if (!point) return '';
