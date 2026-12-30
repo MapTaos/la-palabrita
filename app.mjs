@@ -326,7 +326,7 @@ function tableRows(rows, group, { day, previous, zones, showScores }) {
       const change = comparable ? before.overallPosition - row.overallPosition : 0;
       const hasHiddenResult = !visible && (state.dailyPreview?.[player]?.hasPlayed ?? !state.dailyPreview);
       const resultText = hasHiddenResult ? lockedScore('Resultado oculto') :
-        result ? '<span class="result-cell ' + (result === 'X' ? 'fail' : '') + '">' + result + '/6</span>' :
+        result ? `<span class="result-cell" data-result="${escape(result)}">${escape(result)}/6</span>` :
         isSummarizedDay(state, player, day) ? '<span class="muted summary-result" title="Incluido en el resumen mensual" aria-label="Incluido en el resumen mensual">Resumen</span>' :
         '<span class="muted">Falta</span>';
       const changeText = change ? `<span class="movement ${change > 0 ? 'gain' : 'loss'}" aria-label="${change > 0 ? 'Sube' : 'Baja'} ${Math.abs(change)} puestos">${icon(change > 0 ? 'up' : 'down')}${Math.abs(change)}</span>` :
@@ -335,7 +335,7 @@ function tableRows(rows, group, { day, previous, zones, showScores }) {
     } else {
       const played = visible ? row.played ?? '—' : lockedScore('Jugadas ocultas');
       const absences = visible ? row.absences ?? '—' : lockedScore('Faltas ocultas');
-      specificCells = '<td>' + played + '</td><td>' + absences + '</td><td class="points">' + average + '</td>' +
+      specificCells = '<td>' + played + '</td><td class="month-absence">' + absences + '</td><td class="points">' + average + '</td>' +
         '<td>' + zoneBadge(marker?.zone, marker?.medal) + '</td>';
     }
     const zone = marker?.zone ? ' data-month-zone="' + marker.zone + '"' : '';
@@ -350,7 +350,7 @@ function tableRows(rows, group, { day, previous, zones, showScores }) {
 function groupTable(rows, group, title, options) {
   const { day } = options;
   const fields = day ? '<th scope="col">Partida</th><th scope="col" aria-label="Media del mes">Media</th><th scope="col" aria-label="Variación frente a ayer">Var.</th>' :
-    '<th scope="col">Jugadas</th><th scope="col">Faltas</th><th scope="col">Media</th><th scope="col">Zona</th>';
+    '<th scope="col">Jugadas</th><th scope="col" class="month-absence">Faltas</th><th scope="col">Media</th><th scope="col">Zona</th>';
   const counts = day ? '<col class="col-count">' : '<col class="col-games"><col class="col-misses">';
   return `<table class="compact-table standings-table ${day ? 'daily-table' : 'monthly-table'}" aria-label="${title}">
     <colgroup><col class="col-place"><col>${counts}<col class="col-avg"><col class="col-zone"></colgroup>

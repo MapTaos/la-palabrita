@@ -208,8 +208,14 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .points { font-weight: 720; }
 .loss { color: #f3aaa4; }
 .gain { color: #acec81; }
-.result-cell { display: inline-block; border-radius: 5px; padding: 2px 6px; font-weight: 680; background: #2a3827; color: #d6ecce; }
-.result-cell.fail { background: #3b2b2b; color: #ffd1ca; }
+.result-cell { display: inline-block; border-radius: 5px; padding: 2px 6px; font-weight: 680; background: var(--result-fill, var(--accent-bg)); color: var(--result-ink, var(--text)); }
+.result-cell[data-result="1"] { --result-fill: #bdf27f; --result-ink: #1b3217; }
+.result-cell[data-result="2"] { --result-fill: #28604b; --result-ink: #cdffdf; }
+.result-cell[data-result="3"] { --result-fill: #4b4d25; --result-ink: #f0efa4; }
+.result-cell[data-result="4"] { --result-fill: #654a1f; --result-ink: #ffe9ae; }
+.result-cell[data-result="5"] { --result-fill: #673a26; --result-ink: #ffe0bb; }
+.result-cell[data-result="6"] { --result-fill: #703a35; --result-ink: #ffdad2; }
+.result-cell[data-result="X"] { --result-fill: #802c38; --result-ink: #ffe6e9; }
 .result-hidden .icon { width: 13px; height: 13px; color: var(--muted); }
 .movement { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .movement .icon { width: 13px; height: 13px; }
@@ -390,7 +396,7 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 .category-table .category-month-misses { width: 35px; }
 .category-table .category-history-games { width: 42px; }
 .category-table .category-history-misses { width: 43px; }
-.category-table .category-absence { color: var(--danger); font-weight: 720; }
+.monthly-table .month-absence, .category-table .category-absence { color: var(--danger); font-weight: 720; }
 .category-table .period-start { border-inline-start: 2px solid var(--line); }
 .category-table .category-best { display: inline-block; padding-inline: 3px; border-radius: 3px; background: var(--best-fill); color: var(--best-text); font-weight: 780; }
 .pill-inactive.pill { background: var(--inactive-fill); color: var(--danger); }
@@ -478,9 +484,15 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 :root[data-theme="light"] .button.button-text:not(.button-primary):not(:hover) { background: transparent; }
 :root[data-theme="light"] .button-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 :root[data-theme="light"] .button-primary:hover:not(:disabled) { background: var(--accent-strong); color: #fff; }
-:root[data-theme="light"] :is(.pill, .result-cell, .notice, .toast, .pill-live) { background: var(--accent-bg); border-color: var(--g1-line); color: var(--accent-strong); }
+:root[data-theme="light"] :is(.pill, .notice, .toast, .pill-live) { background: var(--accent-bg); border-color: var(--g1-line); color: var(--accent-strong); }
 :root[data-theme="light"] .pill.pill-inactive { background: var(--inactive-fill); color: var(--danger); }
-:root[data-theme="light"] .result-cell.fail { background: var(--g4-fill); color: var(--g4-ink); }
+:root[data-theme="light"] .result-cell[data-result="1"] { --result-fill: #cff1a4; --result-ink: #254018; }
+:root[data-theme="light"] .result-cell[data-result="2"] { --result-fill: #b6e3c9; --result-ink: #1a4935; }
+:root[data-theme="light"] .result-cell[data-result="3"] { --result-fill: #e0e9ad; --result-ink: #424a20; }
+:root[data-theme="light"] .result-cell[data-result="4"] { --result-fill: #f6df9d; --result-ink: #604414; }
+:root[data-theme="light"] .result-cell[data-result="5"] { --result-fill: #f8cb9d; --result-ink: #66391d; }
+:root[data-theme="light"] .result-cell[data-result="6"] { --result-fill: #f8baaa; --result-ink: #662d28; }
+:root[data-theme="light"] .result-cell[data-result="X"] { --result-fill: #a52939; --result-ink: #fff; }
 :root[data-theme="light"] :is(.movement-route, .range) { background: var(--surface-raised); }
 :root[data-theme="light"] .tile { background: #e3f0da; color: #244a1e; border-color: #a1bc96; }
 :root[data-theme="light"] .loss { color: #a33343; }
