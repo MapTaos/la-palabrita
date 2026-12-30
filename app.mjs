@@ -33,6 +33,7 @@ const displayedPlayer = (id) => playerById(state, id) ?? archivePlayer(state, id
 const nameOf = (id) => displayedPlayer(id).name;
 const formatAverage = new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const averageLabel = (average) => average === null ? '—' : formatAverage.format(average);
+const countLabel = (value) => value === 0 ? '-' : value ?? '—';
 const shortMonths = new Intl.DateTimeFormat('es-ES', { month: 'short', timeZone: 'UTC' });
 const groupNumber = (groups, id) => groups.findIndex((group) => group.includes(id)) + 1;
 const capitalize = (value) => value[0].toUpperCase() + value.slice(1);
@@ -216,7 +217,7 @@ function calendarControls(kind, previousDisabled, nextDisabled, source = 'header
     : kind === 'daily-evolution' ? 'meses de evolución diaria' : 'meses';
   return `<div class="calendar-controls${compact ? ' compact-period-controls' : ''}" role="group" aria-label="Navegación por ${label}" data-period-source="${source}">
     <button class="${arrowClass}" type="button" data-period="${kind}" data-step="-1" aria-label="${kind === 'day' ? 'Día anterior' : 'Mes anterior'}" ${previousDisabled ? 'disabled' : ''}>${compact ? '<span aria-hidden="true">◀</span> Anterior' : icon('left')}</button>
-    <button class="button" type="button" data-period="${kind}" data-step="0">${kind === 'day' ? 'Hoy' : 'Actual'}</button>
+    <button class="button" type="button" data-period="${kind}" data-step="0">Actual</button>
     <button class="${arrowClass}" type="button" data-period="${kind}" data-step="1" aria-label="${kind === 'day' ? 'Día siguiente' : 'Mes siguiente'}" ${nextDisabled ? 'disabled' : ''}>${compact ? 'Siguiente <span aria-hidden="true">▶</span>' : icon('right')}</button>
   </div>`;
 }
@@ -333,8 +334,8 @@ function tableRows(rows, group, { day, previous, zones, showScores }) {
         '<span class="muted" aria-label="' + (comparable ? 'Sin cambios' : 'Sin comparación de puestos') + '">–</span>';
       specificCells = '<td>' + resultText + '</td><td class="points">' + average + '</td><td>' + changeText + '</td>';
     } else {
-      const played = visible ? row.played ?? '—' : lockedScore('Jugadas ocultas');
-      const absences = visible ? row.absences ?? '—' : lockedScore('Faltas ocultas');
+      const played = visible ? countLabel(row.played) : lockedScore('Jugadas ocultas');
+      const absences = visible ? countLabel(row.absences) : lockedScore('Faltas ocultas');
       specificCells = '<td>' + played + '</td><td class="month-absence">' + absences + '</td><td class="points">' + average + '</td>' +
         '<td>' + zoneBadge(marker?.zone, marker?.medal) + '</td>';
     }
@@ -422,6 +423,7 @@ function roundParticipation(id, day) {
 
 function todayView() {
   const day = selectedDay;
+  const first = firstDailyDate();
   const month = day.slice(0, 7);
   const today = day === state.clock.day;
   const data = leagueMonth(state, month, day, state.player, { livePreview: true });
@@ -446,20 +448,22 @@ function todayView() {
   const canEnterWord = today && attempt && state.admin && !state.todayWord;
   const hasStandings = data?.groups.some((ids) => ids.length);
   const zones = hasStandings && !partialRanking && (see || state.dailyPreview) ? monthlyZones(data, month, day) : null;
-  return `<div class="today-period">${calendarControls('day', day <= firstDailyDate(), today)}</div>
+  return `<div class="today-period">${calendarControls('day', day <= first, today)}</div>
     <div class="today-entry">${personal}${today ? pasteCard(day, group, attempt) : ''}
       ${canEnterWord ? `<details class="panel info today-word-entry"><summary>Registrar la palabra</summary>${wordForm('today-word-form', day)}</details>` : ''}
     </div>
     <section class="today-ranking" aria-labelledby="day-ranking">
       <header class="today-ranking-heading">
         <h1 id="day-ranking">Clasificación</h1>
-        <span aria-label="Partida ${gameNumber(day)}">#${gameNumber(day)}</span>
-        <time datetime="${day}">${dateDisplay(day)}</time>
+        <span class="today-game" aria-label="Partida ${gameNumber(day)}">#${gameNumber(day)}</span>
+        <div class="today-ranking-day">
+          <input type="date" id="today-date" aria-label="Fecha de la clasificación" min="${first}" max="${state.clock.day}" value="${day}">
+          <span class="today-participation" role="img" aria-label="${participationLabel}" title="${participationLabel}">
+            <span aria-hidden="true">👥</span> ${participation}</span>
+        </div>
       </header>
       ${hasSummary ? '<p class="daily-summary-note muted">Resumen · Incluido en el resumen mensual.</p>' : ''}
       ${partialRanking ? '<p class="daily-summary-note muted">El asterisco (*) indica un puesto provisional calculado entre quienes tienen media para esa fecha.</p>' : ''}
-      <p class="today-participation"><span role="img" aria-label="${participationLabel}" title="${participationLabel}">
-        <span aria-hidden="true">👥</span> ${participation}</span></p>
       ${hasStandings ? standings(data, { day, previous, zones, showScores: see }) : '<p class="panel empty">No hay clasificación diaria para esta fecha.</p>'}
     </section>`;
 }
@@ -521,7 +525,7 @@ function categoryTable(data, end, { previousDisabled, nextDisabled, showScores }
     `<th scope="col"${index === 8 ? ' class="category-absence"' : periodStart && index === 0 ? ' class="period-start"' : ''}${index === 7 ? ' aria-label="Jugadas"' : ''}>${label}</th>`).join('');
   const cells = (values, best, periodStart = false) => (values ?? Array(9).fill(null)).map((value, index) => {
     const highlight = value > 0 && value === best[index];
-    const content = highlight ? '<mark class="category-best" title="Mejor valor">' + value + '</mark>' : value || '—';
+    const content = highlight ? '<mark class="category-best" title="Mejor valor">' + value + '</mark>' : countLabel(value);
     const css = index === 8 ? 'category-absence' : periodStart && index === 0 ? 'period-start' : '';
     return `<td${css ? ' class="' + css + '"' : ''}>${content}</td>`;
   }).join('');
@@ -734,7 +738,7 @@ function medalView() {
       <div class="section-head"><h2 id="medal-ranking">Medallero histórico</h2></div>
       <div class="panel table-scroll"><table class="compact-table medal-table"><thead><tr><th scope="col" aria-label="Posición"></th><th scope="col" aria-label="Jugador"></th>${medalSymbols.map((symbol, index) => `<th scope="col" aria-label="${MEDALS[index]}" title="${MEDALS[index]}"><span aria-hidden="true">${symbol}</span></th>`).join('')}<th scope="col">Total</th></tr></thead>
       <tbody>${ranking.map(({ id, counts, medal, position }) => `<tr><td>${position}</td><td>${playerLink(id)}</td>${counts.map((count, index) =>
-        '<td>' + count + (index === medal ? plusOne : '') + '</td>').join('')}<td class="medal-total">${counts.reduce((sum, count) => sum + count, 0)}${medal == null ? '' : plusOne}</td></tr>`).join('')}</tbody></table></div>
+        '<td>' + countLabel(count) + (index === medal ? plusOne : '') + '</td>').join('')}<td class="medal-total">${countLabel(counts.reduce((sum, count) => sum + count, 0))}${medal == null ? '' : plusOne}</td></tr>`).join('')}</tbody></table></div>
     </section>` : ''}`;
 }
 
@@ -1389,25 +1393,38 @@ function jump(view, recordSameView = false, previous = navigationSnapshot()) {
   if (current === 'admin' && state.admin) void refreshPlayerAccess();
 }
 
+function selectDay(day, focus) {
+  const previous = navigationSnapshot();
+  if (day !== selectedDay) {
+    selectedDay = day;
+    rememberTransition(previous);
+  }
+  render();
+  (main.querySelector(focus) ?? main.querySelector('[data-period="day"][data-step="0"]'))?.focus({ preventScroll: true });
+  if (day === state.clock.day) void refreshSnapshot();
+}
+
 function adjustPeriod(kind, step, source) {
+  const buttons = '[data-period-source="' + source + '"] [data-period="' + kind + '"]';
+  const focus = buttons + '[data-step="' + step + '"]:not(:disabled)';
+  if (kind === 'day') {
+    selectDay(step ? dateShift(selectedDay, step) : state.clock.day, focus);
+    return;
+  }
   const previous = navigationSnapshot();
   const month = state.clock.day.slice(0, 7);
-  const before = kind === 'day' ? selectedDay : kind === 'month' ? selectedMonth :
+  const before = kind === 'month' ? selectedMonth :
     kind === 'medal' ? medalMonth : kind === 'evolution' ? evolutionEnd : dailyEvolutionMonth;
-  if (kind === 'day') selectedDay = step ? dateShift(selectedDay, step) : state.clock.day;
   if (kind === 'month') selectedMonth = step ? monthShift(selectedMonth, step) : month;
   if (kind === 'medal') medalMonth = step ? monthShift(medalMonth, step) : month;
   if (kind === 'evolution') evolutionEnd = step ? monthShift(evolutionEnd, step) : month;
   if (kind === 'daily-evolution') dailyEvolutionMonth = step ? monthShift(dailyEvolutionMonth, step) : month;
-  const after = kind === 'day' ? selectedDay : kind === 'month' ? selectedMonth :
+  const after = kind === 'month' ? selectedMonth :
     kind === 'medal' ? medalMonth : kind === 'evolution' ? evolutionEnd : dailyEvolutionMonth;
   if (after !== before) rememberTransition(previous);
-  const controls = '[data-period-source="' + source + '"]';
-  const buttons = controls + ' [data-period="' + kind + '"]';
   render();
-  (main.querySelector(buttons + '[data-step="' + step + '"]:not(:disabled)') ??
+  (main.querySelector(focus) ??
     main.querySelector(buttons + '[data-step="0"]'))?.focus({ preventScroll: true });
-  if (kind === 'day' && selectedDay === state.clock.day) void refreshSnapshot();
 }
 
 document.addEventListener('click', async (event) => {
@@ -1564,7 +1581,12 @@ function updatePastWord(input) {
 }
 
 main.addEventListener('change', (event) => {
-  if (event.target.hasAttribute('data-word-order')) {
+  if (event.target.id === 'today-date') {
+    const input = event.target;
+    const day = input.value;
+    if (!validDay(day) || day < input.min || day > input.max) input.value = selectedDay;
+    else if (day !== selectedDay) selectDay(day, '#today-date');
+  } else if (event.target.hasAttribute('data-word-order')) {
     wordOrder = event.target.value;
     render({ focus: '[data-word-order]' });
   } else if (event.target.name === 'historyPlayer' && playerAccess) {
