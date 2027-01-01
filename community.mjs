@@ -1,6 +1,44 @@
 const dateFormat = new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Madrid' });
 const messagePrivacy = 'Tu mensaje lo recibe el administrador de MapTaos. Solo tú y el administrador podéis ver la conversación. Para eliminarla, pulsa «Borrar conversación» y confirma. Se borrarán todos los mensajes para ambos. La acción es definitiva.';
 
+function noticeTextFromHtml(html) {
+  const clipboard = document.createElement('template');
+  clipboard.innerHTML = html;
+  const runs = [];
+  const append = (text, bold = false) => {
+    if (!text) return;
+    const last = runs.at(-1);
+    if (last?.bold === bold) last.text += text;
+    else runs.push({ text, bold });
+  };
+  const newLine = () => {
+    const last = runs.at(-1);
+    if (last && !last.text.endsWith('\n')) append('\n');
+  };
+  function read(node, inheritedBold = false) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      append(node.data.replace(/[ \t\r\n\f]+/g, ' '), inheritedBold);
+      return;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE || node.matches('script, style, template, title')) return;
+    if (node.matches('br')) {
+      append('\n');
+      return;
+    }
+    const block = node.matches('p, div, li, blockquote, h1, h2, h3, h4, h5, h6');
+    const weight = node.style?.fontWeight;
+    const bold = weight ? weight === 'bold' || weight === 'bolder' || Number(weight) >= 600
+      : inheritedBold || node.matches('b, strong, h1, h2, h3, h4, h5, h6');
+    if (block) newLine();
+    for (const child of node.childNodes) read(child, bold);
+    if (block) newLine();
+  }
+  for (const node of clipboard.content.childNodes) read(node);
+  if (!runs.some(({ text, bold }) => bold && text.trim())) return '';
+  return runs.map(({ text, bold }) => bold ? text.replace(/\S(?:[^\r\n]*\S)?/g, '**$&**') : text)
+    .join('').replace(/ *(\r?\n) */g, '$1').trim();
+}
+
 export function createCommunity({ request, onStatus, canOpenNotice, notify, escape }) {
   let viewer;
   let overview;
@@ -17,6 +55,7 @@ export function createCommunity({ request, onStatus, canOpenNotice, notify, esca
 
   const errorLine = '<p class="form-error" role="alert" hidden></p>';
   const date = (value) => escape(dateFormat.format(new Date(value)));
+  const formatNotice = (body) => escape(body).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
   const textarea = (label, description) => `<label class="field-label">${label}<textarea name="body" maxlength="2500"
     ${description ? `aria-describedby="${description}"` : ''} required></textarea></label>`;
 
@@ -80,10 +119,11 @@ export function createCommunity({ request, onStatus, canOpenNotice, notify, esca
     active.notice = notice;
     if (notice) openedNotice = noticeKey(notice);
     const message = notice ? `<article class="community-notice"><time datetime="${escape(notice.publishedAt)}">${date(notice.publishedAt)}</time>
-      <p class="community-body">${escape(notice.body)}</p></article>` : '<p class="muted">No hay avisos activos.</p>';
+      <p class="community-body">${formatNotice(notice.body)}</p></article>` : '<p class="muted">No hay avisos activos.</p>';
     const adminForm = viewer.admin ? `<details class="community-manager"><summary>Administrar avisos</summary>
       <form class="community-form" data-community-form="publish">
-        ${textarea('Nuevo aviso')}
+        ${textarea('Nuevo aviso', 'notice-bold-hint')}
+        <p id="notice-bold-hint" class="muted">Usa <code>**texto**</code> para escribir en negrita.</p>
         <div class="actions"><button type="submit" class="button button-primary">Publicar aviso</button></div>
       </form>
       ${notice ? `<div class="actions">
@@ -219,6 +259,23 @@ export function createCommunity({ request, onStatus, canOpenNotice, notify, esca
       if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
       returnFocus = undefined;
     }
+  });
+  dialog.addEventListener('paste', (event) => {
+    const field = event.target;
+    if (!field.matches('[data-community-form="publish"] textarea')) return;
+    const html = event.clipboardData?.getData('text/html');
+    if (!html) return;
+    const text = noticeTextFromHtml(html);
+    if (!text) return;
+    event.preventDefault();
+    const start = field.selectionStart;
+    const end = field.selectionEnd;
+    if (field.value.length - (end - start) + text.length > field.maxLength) {
+      showError('El aviso supera los 2500 caracteres. Acorta el texto y vuelve a pegarlo.');
+      return;
+    }
+    field.setRangeText(text, start, end, 'end');
+    dialog.querySelector('.form-error').hidden = true;
   });
   dialog.addEventListener('click', (event) => {
     const button = event.target.closest('button');
