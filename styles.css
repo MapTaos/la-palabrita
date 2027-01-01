@@ -575,6 +575,7 @@ tbody tr.is-self td:first-child { box-shadow: inset 2px 0 var(--accent); }
 [data-month-zone="down"] { --zone-fill: var(--relegation-fill); --zone-line: var(--relegation-line); }
 [data-month-zone="medal"] { --zone-fill: var(--g3-fill); --zone-line: var(--g3-line); }
 [data-month-zone="stay"] { --zone-fill: var(--stay-fill); --zone-line: var(--stay-line); }
+[data-month-zone="merge"] { --zone-fill: var(--stay-fill); --zone-line: var(--g3-line); }
 .zone-badge[data-zone="stay"] { background: var(--stay-fill); color: var(--stay-ink); }
 .standings-table tr[data-month-zone] { background: var(--zone-fill, transparent); }
 .standings-table tr[data-month-zone]:hover { background: var(--zone-fill, var(--row-hover)); }

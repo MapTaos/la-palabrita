@@ -1,9 +1,9 @@
 import {
-  GROUP_SIZES, MEDALS, archivePlayer, canSeeRound, closeMonth, dateShift, dayLabel, departingPlayers,
+  MEDALS, archivePlayer, canSeeRound, closeMonth, dateShift, dayLabel, departingPlayers, groupMovementLimits, groupSizesForMonth,
   firstMonth, firstMonthlyRecord, galiciaDay, gameNumber, isSummarizedDay, leagueMonth, monthEnd, monthLabel,
   monthShift, monthlyRecord, openRound, parseResult, playerById, publishedWords, readResult, readWord, rosterPlayers,
   validDay, wordStatistics
-} from './league.mjs?v=20261218-3';
+} from './league.mjs?v=20270101-2';
 import { connectSupabase, inviteLeaguePlayer, queryHistory, queryLeague } from './supabase.mjs?v=20261211-4';
 import { createCommunity } from './community.mjs?v=20270101-1';
 
@@ -284,7 +284,7 @@ function personalPlacement(position, group) {
 
 const medalSymbols = ['🥇', '🥈', '🥉'];
 const zoneLabels = {
-  up: ['↑', 'Ascenso'], down: ['↓', 'Descenso'], stay: ['=', 'Permanece'], leaving: ['–', 'Baja']
+  up: ['↑', 'Ascenso'], down: ['↓', 'Descenso'], stay: ['=', 'Permanece'], leaving: ['–', 'Baja'], merge: ['→', 'Se incorpora al G3']
 };
 
 function zoneBadge(zone, medal) {
@@ -296,8 +296,8 @@ function zoneBadge(zone, medal) {
 function monthlyZones(data, month, day = monthEnd(month)) {
   const closed = day === monthEnd(month) && day < state.clock.day;
   const leaving = closed ? data.departures : departingPlayers(state, month);
-  const changes = closed ? data.movements : closeMonth(data.ranked, leaving).movements;
-  const byId = new Map(changes.map(({ id, from, to }) => [id, to < from ? 'up' : 'down']));
+  const changes = closed ? data.movements : closeMonth(data.ranked, leaving, [], month).movements;
+  const byId = new Map(changes.map(({ id, from, to, merged }) => [id, merged ? 'merge' : to < from ? 'up' : 'down']));
   const podium = data.ranked[0].slice(0, 3).map(({ id }) => id);
   return new Map(data.ranked.flat().map((row) => {
     const medal = podium.indexOf(row.id);
@@ -361,7 +361,9 @@ function groupTable(rows, group, title, options) {
 }
 
 function historicalBoundaries(month) {
-  const first = month < '2025-01' ? 8 : 9;
+  const sizes = groupSizesForMonth(month);
+  const first = month < '2025-01' ? 8 : sizes[0];
+  if (sizes.length === 3) return [first, first + sizes[1], Infinity];
   return [first, first + 10, first + 20, Infinity];
 }
 
@@ -470,18 +472,19 @@ function todayView() {
 
 function movementList(data) {
   const columns = [
-    { name: 'Ascensos', symbol: 'up', css: 'gain', step: -1, origins: [1, 2, 3] },
-    { name: 'Descensos', symbol: 'down', css: 'loss', step: 1, origins: [0, 1, 2] }
+    { name: 'Ascensos', symbol: 'up', css: 'gain', step: -1 },
+    { name: 'Descensos', symbol: 'down', css: 'loss', step: 1 }
   ];
+  const integrated = data.movements.filter(({ merged }) => merged);
   return `<section class="section" aria-labelledby="group-changes">
     <div class="section-head"><div><h2 id="group-changes">Cambios para el próximo mes</h2>
     <p>Se aplicaron al empezar ${monthLabel(monthShift(selectedMonth, 1))}.</p></div></div>
-    ${data.departures.length ? `<p class="notice">${icon('info')} Baja de ${data.departures.map((id) => playerName(id)).join(', ')} al cierre. Las vacantes generan ascensos adicionales.</p>` : ''}
+    ${data.departures.length ? `<p class="notice">${icon('info')} Baja de ${data.departures.map((id) => playerName(id)).join(', ')} al cierre.</p>` : ''}
     ${data.boundaryTies.length ? `<p class="notice">${icon('info')} Empate completo en un límite de adjudicación. El prototipo usa el orden alfabético para asignar esas plazas o medallas.</p>` : ''}
-    <div class="movement-grid">${columns.map(({ name, symbol, css, step, origins }) => {
-      const routes = origins.map((from) => {
+    <div class="movement-grid">${columns.map(({ name, symbol, css, step }) => {
+      const routes = data.ranked.map((_, from) => {
         const to = from + step;
-        const rows = data.movements.filter((move) => move.from === from && move.to === to);
+        const rows = data.movements.filter((move) => !move.merged && move.from === from && move.to === to);
         if (!rows.length) return '';
         return `<section class="movement-route">
           <h4>${tag(from + 1)} <span>a</span> ${tag(to + 1)}</h4>
@@ -493,6 +496,8 @@ function movementList(data) {
         ${routes || '<p class="muted">Sin movimientos.</p>'}
       </article>`;
     }).join('')}</div>
+    ${integrated.length ? `<section class="section panel card" aria-labelledby="group-integration"><h3 id="group-integration">Integración del G4 en el G3</h3>
+      <ul class="compact-list">${integrated.map(({ id }) => '<li>' + playerLink(id) + '</li>').join('')}</ul></section>` : ''}
   </section>`;
 }
 
@@ -610,7 +615,8 @@ function helpView() {
         </div>
       </div>
       <p>La clasificación se ordena de menor a mayor media. Si la media coincide, se comparan por orden menos faltas y más resultados de 1/6, 2/6, 3/6, 4/6, 5/6 y 6/6. Si todos esos valores coinciden, los jugadores comparten puesto.</p>
-      <p>Ascienden los tres primeros de los grupos 2, 3 y 4. Descienden los tres últimos de los grupos 1, 2 y 3. Si queda una vacante, asciende el siguiente mejor del grupo inferior.</p>
+      <p>Desde enero de 2027, G1 y G2 tienen diez plazas cada uno y el resto de jugadores está en G3. Al cerrar el mes ascienden los tres primeros de G2 y G3, y descienden los tres últimos de G1 y G2. Si queda una vacante, asciende el siguiente mejor del grupo inferior.</p>
+      <p>En el cierre de diciembre de 2026 bajaron dos del G1, subieron cuatro del G2 y cinco del G3, bajaron tres del G2 y el G4 se incorporó al G3.</p>
     </section>`;
 }
 
@@ -833,7 +839,8 @@ function cumulativeGroupSizes(groups) {
 function chartGroupBands(boundaries, { x, y, left, right, top, bottom, size }) {
   const edge = (index) => index === 0 ? left : index === boundaries.length ? right : (x(index - 1) + x(index)) / 2;
   const limit = (rank) => rank === 0 ? top : rank === size ? bottom : y(rank + .5);
-  return `<g class="chart-rank-groups" role="group" aria-label="Grupos de la clasificación">${GROUP_SIZES.map((_, group) => {
+  const groupCount = Math.max(...boundaries.map((limits) => limits.length));
+  return `<g class="chart-rank-groups" role="group" aria-label="Grupos de la clasificación">${Array.from({ length: groupCount }, (_, group) => {
     const spans = [];
     boundaries.forEach((limits, index) => {
       const before = limits[group - 1] ?? 0;
@@ -887,14 +894,14 @@ function chartView(months, series, now, { groupSizes, overallMax, boundaries, sc
   const y = ({ group, position, overallPosition, average }) => {
     if (scale) return top + 8 + (average * 100 - scale.lower) * axisHeight / (scale.upper - scale.lower);
     if (overallMax) return top + 8 + (overallPosition - 1) * axisHeight / (overallMax - 1);
-    return top + (group - 1) * laneHeight + 17 + (position - 1) * (laneHeight - 34) / (groupSizes[group - 1] - 1);
+    return top + (group - 1) * laneHeight + 17 + (position - 1) * (laneHeight - 34) / Math.max(1, groupSizes[group - 1] - 1);
   };
   const ticks = scale ? scale.ticks.map((value) => ({ line: y({ average: value / 100 }), label: averageLabel(value / 100) }))
     : overallMax ? [1, ...Array.from({ length: Math.floor(overallMax / 10) }, (_, index) => 10 * (index + 1))]
       .map((rank) => ({ line: y({ overallPosition: rank }), label: rank + 'º' })) : [];
   const label = scoring ? 'Evolución mensual de la media ponderada.'
     : boundaries ? 'Evolución del puesto general por mes con la división entre grupos.'
-      : overallMax ? 'Evolución del puesto general por mes.' : 'Evolución de G1 a G4. El eje indica el puesto dentro de cada grupo.';
+      : overallMax ? 'Evolución del puesto general por mes.' : 'Evolución del puesto dentro de cada grupo por mes.';
   const currentIndex = months.indexOf(now);
   const traces = series.map(({ id, points }) => {
     const color = playerColor(id);
@@ -945,7 +952,7 @@ function dailyEvolutionData(month) {
   const days = Array.from({ length: Number(end.slice(-2)) }, (_, index) => dateShift(month + '-01', index));
   const snapshots = days.map((day) => day <= state.clock.day
     ? leagueMonth(state, month, day, state.player, { livePreview: true }) : null);
-  const groups = GROUP_SIZES.map((_, index) =>
+  const groups = groupSizesForMonth(month).map((_, index) =>
     [...new Set(snapshots.flatMap((snapshot) => snapshot?.groups[index] ?? []))]
       .sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'es')));
   const data = { days, snapshots, groups };
@@ -953,7 +960,27 @@ function dailyEvolutionData(month) {
   return data;
 }
 
-function dailyChart(days, series, group, size, scoring, boundaries) {
+function dailyGroupZones(month, group, size, snapshot) {
+  if (!group || !size) return [];
+  const nextGroupCount = groupSizesForMonth(monthShift(month, 1)).length;
+  if (group > nextGroupCount) return [{ type: 'merge', label: 'Integración en G3', first: 1, last: size }];
+  const { up, down } = groupMovementLimits(month)[group - 1];
+  let firstPlaces = group === 1 ? 3 : up;
+  if (up > 3 && snapshot) {
+    const leaving = new Set(departingPlayers(state, month));
+    const lastToPromote = snapshot.ranked[group - 1].filter(({ id }) => !leaving.has(id))[up - 1];
+    firstPlaces = lastToPromote?.position ?? lastToPromote?.provisionalPosition ?? firstPlaces;
+  }
+  const topPlaces = Math.min(firstPlaces, size);
+  const relegated = Math.min(down, size - topPlaces);
+  return [
+    { type: group === 1 ? 'medal' : 'up', label: group === 1 ? 'Medallas' : 'Ascenso', first: 1, last: topPlaces },
+    { type: 'stay', label: 'Permanencia', first: topPlaces + 1, last: size - relegated },
+    { type: 'down', label: 'Descenso', first: size - relegated + 1, last: size }
+  ].filter(({ first, last }) => first <= last);
+}
+
+function dailyChart(days, series, { group, size, scoring, boundaries, zones }) {
   if (!selectedPlayers.size) return '<p class="empty">Selecciona al menos un jugador para ver su evolución.</p>';
   if (!series.length) return scoring
     ? '<p class="empty">No hay puntuaciones diarias visibles para esta selección.</p>'
@@ -966,13 +993,6 @@ function dailyChart(days, series, group, size, scoring, boundaries) {
   const bottom = height - 31;
   const x = (index) => left + 6 + index * (width - left - right - 12) / (days.length - 1);
   const y = (position) => top + 8 + (position - 1) * (bottom - top - 16) / Math.max(1, size - 1);
-  const topPlaces = Math.min(3, size);
-  const relegated = group < GROUP_SIZES.length ? Math.min(3, size - topPlaces) : 0;
-  const zones = scoring || !group ? [] : [
-    { type: group === 1 ? 'medal' : 'up', label: group === 1 ? 'Medallas' : 'Ascenso', first: 1, last: topPlaces },
-    { type: 'stay', label: 'Permanencia', first: topPlaces + 1, last: size - relegated },
-    { type: 'down', label: 'Descenso', first: size - relegated + 1, last: size }
-  ].filter(({ first, last }) => first <= last);
   const boundary = (rank) => rank === 0 ? top : rank === size ? bottom : (y(rank) + y(rank + 1)) / 2;
   const plotWidth = width - left - right;
   const traces = series.map(({ id, group: playerGroup, points, color }) => {
@@ -1034,6 +1054,7 @@ function dailyEvolutionView(now) {
   const boundaries = !scoring && selectedGroups.size > 1
     ? snapshots.map((snapshot) => cumulativeGroupSizes((snapshot ?? lastSnapshot).groups))
     : null;
+  const zones = scoring ? [] : dailyGroupZones(month, group, chartSize, lastSnapshot);
   const series = selected.map((id) => {
     const playerGroup = groupByPlayer.get(id);
     return {
@@ -1069,7 +1090,7 @@ function dailyEvolutionView(now) {
       <button class="button" type="button" aria-pressed="${!scoring}" data-daily-metric="position">Puesto</button>
       <button class="button" type="button" aria-pressed="${scoring}" data-daily-metric="score">Puntos</button>
     </div>
-    ${dailyChart(days, series, group, chartSize, scoring, boundaries)}
+    ${dailyChart(days, series, { group, size: chartSize, scoring, boundaries, zones })}
   </section>`;
 }
 
@@ -1080,7 +1101,7 @@ function rangeButtons(source) {
 
 function evolutionTable(months, snapshots, now) {
   const latest = snapshots.at(-1);
-  const rowsByGroup = new Map(GROUP_SIZES.map((_, index) => [index + 1, []]));
+  const rowsByGroup = new Map(groupSizesForMonth(months.at(-1)).map((_, index) => [index + 1, []]));
   for (const [id, { group }] of latest ?? []) rowsByGroup.get(group)?.push(id);
   const comparePosition = (a, b) => (latest.get(a)?.overallPosition ?? Infinity) -
     (latest.get(b)?.overallPosition ?? Infinity) || nameOf(a).localeCompare(nameOf(b), 'es');
@@ -1094,7 +1115,7 @@ function evolutionTable(months, snapshots, now) {
   return `<section class="section panel" aria-labelledby="history-heading">
     <div class="table-panel-heading history-heading"><h2 id="history-heading">Histórico de puestos</h2>
       <div class="history-tools">
-        <div class="group-legend" aria-label="Colores de los grupos">${GROUP_SIZES.map((_, index) => tag(index + 1)).join('')}</div>
+        <div class="group-legend" aria-label="Colores de los grupos">${groupSizesForMonth(months[0]).map((_, index) => tag(index + 1)).join('')}</div>
         ${rangeButtons('history')}
       </div>
     </div>
@@ -1141,9 +1162,14 @@ function evolutionView() {
       return (scoring ? Number.isFinite(point?.average) : point?.position != null) ? point : null;
     })
   }));
-  const groupSizes = GROUP_SIZES.map((size, index) => Math.max(size, ...monthly.map(({ ranked }) => ranked[index]?.length ?? 0)));
+  const periodSizes = months.map(groupSizesForMonth);
+  const groupSizes = periodSizes[0].map((_, group) => Math.max(1, ...monthly.map(({ ranked }, index) => {
+    const size = periodSizes[index][group];
+    return Math.max(Number.isFinite(size) ? size : 0, ranked[group]?.length ?? 0);
+  })));
   const groupsShown = new Set(series.flatMap(({ points }) => points.filter(Boolean).map(({ group }) => group)));
-  const boundaries = !scoring && groupsShown.size > 1 ? monthly.map(({ ranked, archived }, index) => {
+  const spansReorganization = periodSizes[0].length !== periodSizes.at(-1).length;
+  const boundaries = !scoring && (groupsShown.size > 1 || spansReorganization) ? monthly.map(({ ranked, archived }, index) => {
     if (!archived) return cumulativeGroupSizes(ranked);
     const lastPosition = Math.max(0, ...ranked[0].map(({ overallPosition }) => overallPosition ?? 0));
     return historicalBoundaries(months[index]).map((end) => Math.min(end, lastPosition));
@@ -1236,7 +1262,7 @@ function adminRoster() {
     statusOrder(a) - statusOrder(b) || a.name.localeCompare(b.name, 'es'));
   return `<section class="section panel" id="admin-roster" aria-labelledby="roster-title">
     <div class="table-panel-heading"><div><h2 id="roster-title" tabindex="-1">Jugadores</h2>
-      <p class="muted">Las altas empiezan en G4. Las bajas se hacen efectivas al cerrar el mes y conservan el histórico.</p></div></div>
+      <p class="muted">Las altas empiezan en G${groups.length}. Las bajas se hacen efectivas al cerrar el mes y conservan el histórico.</p></div></div>
     ${onboardingForms()}
     <p class="form-error roster-error" id="roster-error" role="alert" hidden></p>
     <div class="table-scroll wide-scroll" tabindex="0" aria-label="Desplazar listado de jugadores">

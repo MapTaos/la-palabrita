@@ -1,4 +1,6 @@
 export const GROUP_SIZES = [9, 10, 10, 10];
+const THREE_GROUP_SIZES = [10, 10, Infinity];
+const REORGANIZATION_MONTH = '2026-12';
 export const MEDALS = ['Oro', 'Plata', 'Bronce'];
 const ATTEMPT_VALUES = { 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, X: 7, 7: 7 };
 const collator = new Intl.Collator('es');
@@ -30,6 +32,18 @@ export function monthShift(month, offset) {
   const date = new Date(month + '-01');
   date.setUTCMonth(date.getUTCMonth() + offset);
   return date.toISOString().slice(0, 7);
+}
+
+export function groupSizesForMonth(month = '') {
+  return month >= '2027-01' ? THREE_GROUP_SIZES : GROUP_SIZES;
+}
+
+export function groupMovementLimits(month) {
+  if (month === REORGANIZATION_MONTH) {
+    return [{ up: 0, down: 2 }, { up: 4, down: 3 }, { up: 5, down: 0 }, { up: 0, down: 0 }];
+  }
+  const sizes = groupSizesForMonth(month);
+  return sizes.map((_, index) => ({ up: index ? 3 : 0, down: index < sizes.length - 1 ? 3 : 0 }));
 }
 
 export const nextMonthStart = (month) => monthShift(month, 1) + '-01';
@@ -226,37 +240,45 @@ export function departingPlayers(state, month) {
   }).map(({ id }) => id);
 }
 
-export function closeMonth(ranked, leaving = [], joining = []) {
-  const groups = GROUP_SIZES.map(() => []);
+export function closeMonth(ranked, leaving = [], joining = [], month) {
+  const sizes = groupSizesForMonth(month && monthShift(month, 1));
+  const lowestGroup = sizes.length - 1;
+  const groups = sizes.map(() => []);
   const destination = new Map();
   const from = new Map();
   const gaps = new Set();
   const leavingSet = new Set(leaving);
   const boundaryTies = [];
+  const limits = groupMovementLimits(month);
   const move = (id, group) => {
     const current = destination.get(id);
     if (current !== undefined) groups[current].splice(groups[current].indexOf(id), 1);
     groups[group].push(id);
     destination.set(id, group);
   };
-  for (const [group, rows] of ranked.entries()) {
+  const eligible = month === REORGANIZATION_MONTH
+    ? ranked.map((rows) => rows.filter(({ id }) => !leavingSet.has(id)))
+    : ranked;
+  for (const [group, rows] of eligible.entries()) {
+    const { up, down } = limits[group];
     for (const [index, row] of rows.entries()) {
       from.set(row.id, group);
       if (leavingSet.has(row.id)) continue;
-      if (group > 0 && index < 3) move(row.id, group - 1);
-      else if (group < 3 && index >= rows.length - 3) move(row.id, group + 1);
+      if (group > lowestGroup) move(row.id, lowestGroup);
+      else if (index < up) move(row.id, group - 1);
+      else if (down && index >= rows.length - down) move(row.id, group + 1);
       else move(row.id, group);
     }
-    const boundaries = new Set([3]);
-    if (group < 3) boundaries.add(rows.length - 3);
+    const boundaries = new Set([group === 0 ? 3 : up]);
+    if (down) boundaries.add(rows.length - down);
     for (const index of boundaries) {
       if (rows[index - 1] && rows[index] && compareStandings(rows[index - 1], rows[index]) === 0) boundaryTies.push(group + 1);
     }
   }
-  for (const id of joining) move(id, 3);
-  for (let group = 0; group < 3; group++) {
-    const candidates = ranked[group + 1].filter((row) => destination.get(row.id) === group + 1);
-    while (groups[group].length < GROUP_SIZES[group] && candidates.length) {
+  for (const id of joining) move(id, lowestGroup);
+  for (let group = 0; group < lowestGroup; group++) {
+    const candidates = eligible[group + 1].filter((row) => destination.get(row.id) === group + 1);
+    while (groups[group].length < sizes[group] && candidates.length) {
       const promoted = candidates.shift();
       gaps.add(promoted.id);
       move(promoted.id, group);
@@ -264,7 +286,8 @@ export function closeMonth(ranked, leaving = [], joining = []) {
     }
   }
   const movements = [...destination].map(([id, to]) => ({ id, from: from.get(id), to, vacancy: gaps.has(id) }))
-    .filter((row) => row.from !== undefined && row.from !== row.to);
+    .filter((row) => row.from !== undefined && row.from !== row.to)
+    .map((row) => row.from > lowestGroup ? { ...row, merged: true } : row);
   return { groups, movements, boundaryTies: [...new Set(boundaryTies)] };
 }
 
@@ -290,8 +313,9 @@ export function archivePlayer(state, id) {
 export function monthlyRecord(state, month) {
   const archived = state.archive?.months[month];
   if (!archived) {
+    const sizes = groupSizesForMonth(month);
     return leagueMonth(state, month) ?? {
-      groups: GROUP_SIZES.map(() => []), ranked: GROUP_SIZES.map(() => []), medals: [],
+      groups: sizes.map(() => []), ranked: sizes.map(() => []), medals: [],
       movements: [], departures: [], boundaryTies: []
     };
   }
@@ -313,20 +337,21 @@ export function monthlyRecord(state, month) {
 function prepareHistory(state) {
   if (historyCache.has(state)) return historyCache.get(state);
   const results = new Map();
-  let groups = GROUP_SIZES.map(() => []);
+  const start = firstMonth(state);
+  let groups = groupSizesForMonth(start).map(() => []);
   const roster = rosterPlayers(state).flatMap((player) => memberships(player).map((period) => ({ ...period, id: player.id })));
   const currentMonth = state.clock.day.slice(0, 7);
-  for (let month = firstMonth(state); month <= currentMonth; month = monthShift(month, 1)) {
+  for (let month = start; month <= currentMonth; month = monthShift(month, 1)) {
     const added = roster.filter(({ joinedOn }) => joinedOn.startsWith(month) && joinedOn <= state.clock.day);
     for (const { id, startingGroup = 4 } of added) {
-      if (!groups.some((group) => group.includes(id))) groups[startingGroup - 1].push(id);
+      if (!groups.some((group) => group.includes(id))) groups[Math.min(startingGroup, groups.length) - 1].push(id);
     }
     const entry = { groups };
     if (month < currentMonth) {
       entry.ranked = rankLeague(state, groups, month, monthEnd(month), null);
       entry.medals = entry.ranked[0].slice(0, 3).map((row, index) => ({ ...row, medal: MEDALS[index] }));
       entry.departures = departingPlayers(state, month);
-      const closing = closeMonth(entry.ranked, entry.departures);
+      const closing = closeMonth(entry.ranked, entry.departures, [], month);
       entry.movements = closing.movements;
       entry.boundaryTies = closing.boundaryTies;
       groups = closing.groups;
