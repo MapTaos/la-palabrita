@@ -1287,7 +1287,8 @@ function adminRoster() {
 
 function wordFields(id, word) {
   return `<p class="field-label" id="${id}-instructions">Cinco letras, sin acentos ni espacios.</p>
-      <div class="tiles">${Array.from({ length: 5 }, (_, index) => `<input type="text" class="tile letter-field" name="letter" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" autocorrect="off"
+      <div class="tiles">${Array.from({ length: 5 }, (_, index) => `<input type="text" class="tile letter-field" name="letter" maxlength="1" pattern="[A-ZÑa-zñ]" required
+        inputmode="text" enterkeyhint="${index < 4 ? 'next' : 'done'}" autocomplete="off" autocapitalize="characters" spellcheck="false" autocorrect="off"
         value="${escape(word?.[index] ?? '')}" placeholder="·" aria-label="Letra ${index + 1}" aria-describedby="${id}-instructions ${id}-error">`).join('')}</div>
       <div class="actions"><button class="button button-primary" type="button" data-save-word>${icon('check')} Guardar palabra</button>
         ${word ? '<span class="pill">' + icon('lock') + 'Guardada · En espera</span>' : ''}</div>`;
@@ -1635,11 +1636,13 @@ main.addEventListener('toggle', (event) => {
   else expanded?.delete(group);
 }, true);
 
-function fillLetters(input, value) {
+function fillLetters(input, value, composing = false) {
   const fields = [...input.form.querySelectorAll('input[name="letter"]')];
-  const upper = value.toLocaleUpperCase('es');
+  const normalized = value.normalize('NFC');
+  const upper = normalized.toLocaleUpperCase('es');
   const start = upper.length === 5 ? 0 : fields.indexOf(input);
-  if (!/^[A-ZÑ]{1,5}$/u.test(upper) || value.length !== upper.length || upper.length + start > fields.length) {
+  if (!/^[A-ZÑ]{1,5}$/u.test(upper) || normalized.length !== upper.length || upper.length + start > fields.length) {
+    if (composing) return;
     input.value = '';
     issue(input.form, new Error('Usa solo letras de la A a la Z o Ñ, sin acentos ni espacios.'));
     return;
@@ -1647,10 +1650,7 @@ function fillLetters(input, value) {
   [...upper].forEach((letter, index) => { fields[start + index].value = letter; });
   input.form.querySelector('.form-error').hidden = true;
   const next = fields[Math.min(start + upper.length, fields.length - 1)];
-  if (next !== input) {
-    next.focus();
-    next.select();
-  }
+  if (next !== input && document.activeElement === input) next.focus({ preventScroll: true });
 }
 
 main.addEventListener('beforeinput', (event) => {
@@ -1663,8 +1663,8 @@ main.addEventListener('beforeinput', (event) => {
 main.addEventListener('input', (event) => {
   if (event.target.name === 'wordDay') {
     updatePastWord(event.target);
-  } else if (event.target.name === 'letter' && event.target.value && !event.isComposing) {
-    fillLetters(event.target, event.target.value);
+  } else if (event.target.name === 'letter' && event.target.value) {
+    fillLetters(event.target, event.target.value, event.isComposing);
   }
 });
 
